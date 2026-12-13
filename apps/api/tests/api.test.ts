@@ -6,11 +6,14 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@grabber/storage';
 import { EventBus } from '@grabber/shared';
 import { createApp } from '../src/index.js';
+import type { SearchRouteDeps } from '../src/routes/search.js';
 import { openDb } from '../src/db.js';
 import { createApiToken } from '../src/auth/api-tokens.js';
 import { hashToken, mintToken } from '../src/auth/sessions.js';
@@ -47,7 +50,7 @@ function closeServer(server: Server): Promise<void> {
   return promise;
 }
 
-async function boot(opts: { authRequired?: boolean; webRoot?: string | null } = {}): Promise<Harness> {
+async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sourceRoot?: string; searchDeps?: SearchRouteDeps } = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-api-'));
   const env: Record<string, string | undefined> = {
     GRABBER_DATA_DIR: dir,
@@ -58,7 +61,7 @@ async function boot(opts: { authRequired?: boolean; webRoot?: string | null } = 
   const cfg = loadConfig(env);
   const handle = openDb({ config: cfg, migrationsDir: MIGRATIONS });
   const bus = new EventBus();
-  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: BUNDLED, webRoot: opts.webRoot ?? null });
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: opts.sourceRoot ?? BUNDLED, webRoot: opts.webRoot ?? null, searchDeps: opts.searchDeps });
   const server = app.listen(0);
   await waitListening(server);
   const port = portOf(server);
@@ -306,5 +309,99 @@ describe('web SPA static serving', () => {
 
     const missingAsset = await call(h.base, 'GET', '/assets/nope.js');
     expect(missingAsset.status).toBe(404);
+  });
+});
+
+describe('multi-source search via the real source-engine path', () => {
+  const SOURCE_DIR = 'Probe Source';
+  const SOURCE_ID = 'probe-source';
+  const MODEL_LINES = [
+    'export const source = {',
+    '  name: "Probe",',
+    '  apis: { json: { name: "JSON", auth: [], search: {',
+    '    url: function (query, opts) { return "/api/posts?tags=" + encodeURIComponent(query.search) + "&limit=" + opts.limit; },',
+    '    parse: function (src) { var data = JSON.parse(src); return { images: data.posts.map(function (p) { return { id: p.id, tags: p.tags, file_url: p.file_url }; }), pageCount: 1 }; }',
+    '  } } }',
+    '};',
+  ].join('\n');
+
+  let upstream: http.Server;
+  let upstreamBase = '';
+  let fixtureRoot: string;
+  let h: Harness;
+
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      if (req.url?.startsWith('/api/posts')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ posts: [{ id: 7, tags: 'artist:someone general:cat_ears', file_url: `${upstreamBase}/img/7.jpg` }] }));
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    upstreamBase = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+
+    fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-sources-'));
+    const dir = path.join(fixtureRoot, SOURCE_DIR);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sites.txt'), 'probe.test\n');
+    fs.writeFileSync(path.join(dir, 'model.ts'), MODEL_LINES);
+  });
+
+  afterAll(async () => {
+    upstream.closeAllConnections?.();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  });
+
+  beforeEach(async () => {
+    loginLimiter.reset();
+    h = await boot({
+      sourceRoot: fixtureRoot,
+      searchDeps: { ssrfPolicy: { allowPrivate: true }, sourceBaseUrls: { [SOURCE_ID]: upstreamBase } },
+    });
+  });
+
+  afterEach(async () => {
+    h.server.closeAllConnections?.();
+    await closeServer(h.server);
+    h.handle.close();
+  });
+
+  async function loginCookie(): Promise<string> {
+    const login = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    return cookieFrom(login.setCookie!);
+  }
+
+  it('runs a real bundled model against a controlled upstream and merges results', async () => {
+    const cookie = await loginCookie();
+    const r = await call(h.base, 'POST', '/api/v1/search', {
+      cookie,
+      body: { query: 'cat', sources: [SOURCE_ID], limit: 10 },
+    });
+    expect(r.status).toBe(200);
+    const body = r.body as { images: Array<{ id: number; sourceId: string; fileUrl?: string }>; errors: Array<{ sourceId: string; message: string; code?: string }> };
+    expect(body.errors).toEqual([]);
+    expect(body.images).toHaveLength(1);
+    expect(body.images[0]!.id).toBe(7);
+    expect(body.images[0]!.sourceId).toBe(SOURCE_ID);
+    expect(body.images[0]!.fileUrl).toContain('/img/7.jpg');
+  });
+
+  it('rejects an empty query with 422', async () => {
+    const cookie = await loginCookie();
+    const r = await call(h.base, 'POST', '/api/v1/search', { cookie, body: { query: '' } });
+    expect(r.status).toBe(422);
+  });
+
+  it('rejects an unknown source id with 422', async () => {
+    const cookie = await loginCookie();
+    const r = await call(h.base, 'POST', '/api/v1/search', {
+      cookie,
+      body: { query: 'cat', sources: ['no-such-source'] },
+    });
+    expect(r.status).toBe(422);
   });
 });
