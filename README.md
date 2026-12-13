@@ -35,8 +35,18 @@ Measured from the code and test suite on this branch:
 | Persistence | SQLite + WAL, Drizzle schema, transactional migrations |
 | Docker | multi-stage Dockerfile, compose, non-root, healthcheck, volumes, CI smoke run |
 
-`(in flight)` means a worker forge has the module and it is not yet verified
-landed; the final report removes every such marker with evidence.
+**Two layers, stated honestly.** Every engine package above is implemented as a
+library and proven by its own unit/integration tests — the full battery is
+**325/325 green**, `tsc -b` is clean, and the bundled `server.cjs` was booted
+directly (health/readiness 200, 32 sources). **However**, the HTTP→engine
+integration wave is not finished: `apps/api` currently mounts only health,
+auth/sessions/tokens, settings, sources and SSE events. Search execution,
+downloads/jobs, library, monitors/scheduler, favorites, automations, analytics,
+backup/migration, network and notifications are not yet routed, and the inline
+worker/scheduler loop is not started in bootstrap — those dashboard pages show
+honest empty/404 states. The production image is written but not yet built/run
+in CI on this branch (no local Docker; the workflow trigger was widened to run
+it). See `docs/FINAL-REPORT.md` § "Integration status — measured correction".
 
 ## Quick start
 

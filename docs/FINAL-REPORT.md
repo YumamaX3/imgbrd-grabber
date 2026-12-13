@@ -1,5 +1,24 @@
 # Final Engineering Report — Docker-Native Web Platform
 
+> ## ⚠️ Integration status — measured correction (2026-12-13)
+>
+> This report originally implied a complete end-to-end backend. Direct
+> inspection of `apps/api/src/app.ts` shows the mounted HTTP surface is only:
+> `GET /healthz`, `GET /readyz`, `/api/v1/auth/*`, `/api/v1/settings`,
+> `/api/v1/sources`, and `/api/v1/events` (SSE). The following are **built and
+> unit-tested engine libraries but are NOT yet mounted as routes, and the inline
+> worker/scheduler is NOT yet started in the server bootstrap**: search
+> execution, download enqueue/jobs/queue control, library scan/duplicates,
+> favorites, saved searches, monitors and the scheduler loop, automations,
+> analytics, backup/restore + migration apply, network configuration, and
+> notification configuration. The corresponding dashboard pages render honest
+> 404/empty states. Therefore "all pages work end-to-end", "complete backend",
+> and a verified production image are **not yet true**; the remaining work is
+> the API→engine integration wave (route controllers, DB-backed ports, worker
+> and scheduler bootstrap, SPA static serving), followed by a green container
+> build/boot in CI. The 325 tests prove the packages, not the HTTP wiring.
+
+
 Date: 2026-12-13 · Fork: `YumamaX3/imgbrd-grabber` · Branch: `feat/docker-native-web-platform`
 
 ## 1. Overview

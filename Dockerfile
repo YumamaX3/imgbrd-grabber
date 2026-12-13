@@ -16,6 +16,11 @@ COPY packages/scheduler/package.json packages/scheduler/
 COPY packages/library/package.json packages/library/
 COPY packages/metadata/package.json packages/metadata/
 COPY packages/notifications/package.json packages/notifications/
+COPY packages/filename/package.json packages/filename/
+COPY packages/automation/package.json packages/automation/
+COPY packages/analytics/package.json packages/analytics/
+COPY packages/migration/package.json packages/migration/
+COPY packages/network/package.json packages/network/
 COPY apps/api/package.json apps/api/
 COPY apps/web/package.json apps/web/
 RUN npm ci --no-audit --no-fund
