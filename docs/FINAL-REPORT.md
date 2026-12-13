@@ -24,15 +24,24 @@
 > job requeued and completed with its bytes intact on second boot, and a
 > stale running monitor execution failed with its cursor preserved.
 >
-> **Container verification:** CI run `49070341534` on `d96ae7cc`, `test` +
-> `docker` both `success` (the remaining-engines seal `376cead2` followed
-> with its test job green; docker job completing at report time). The amd64
+> **Container verification:** CI run `49076889322` on `3840399b` (real-pages
+> seal), `test` + `docker` both `success`.
+>
+> **Frontend completion (measured 2026-12-13):** every dashboard desk now
+> renders real API data — the final twelve placeholder pages were wired to
+> their engines (Library with confined thumbnails, Monitors CRUD + run
+> history, Favorites, Saved Searches, Automations, Analytics, Network,
+> Notifications, Backup), and Sessions/History/Logs compose honestly from
+> monitor runs, download jobs, and the live SSE stream. Proven by a
+> twelve-desk browser walk (crash-free, honest empty states), a live
+> create→delete round-trip on Saved Searches, `tsc -b` clean, and the
+> 342/342 battery. The placeholder page component was deleted clean. The amd64
 > image builds and the live container passes first-boot/readiness/non-root
 > smoke. This fork is Docker-web only: CI builds `linux/amd64` solely — no
 > multi-arch step and no native desktop builds. No image publish.
 
 
-Date: 2026-12-13 · Fork: `YumamaX3/imgbrd-grabber` · Branch: `feat/docker-native-web-platform`
+Date: 2026-12-13 · Fork: `YumamaX3/imgbrd-grabber` · Branch: `main` (the spent `feat/docker-native-web-platform` branch was promoted here 2026-12-13 and deleted)
 
 ## 1. Overview
 
@@ -50,7 +59,7 @@ future re-sync source; it is not built into the container.
 - Pinned commit: `c0414fb5` — `feat: add dedicator video extension rotation (#3727)`.
 - Tag relationship: `v7.14.0-6-gc0414fb5` (six commits after `v7.14.0`).
 - Fork: `YumamaX3/imgbrd-grabber`; remote `upstream` points at Bionus for future sync.
-- Work branch: `feat/docker-native-web-platform` from `upstream/master`.
+- Platform branch: `main`, promoted from the completed `feat/docker-native-web-platform` working branch (deleted after promotion).
 - The 31 bundled TypeScript site models were imported to `sources/bundled/` and
   evaluate unmodified in the new sandbox.
 

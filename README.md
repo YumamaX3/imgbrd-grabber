@@ -11,10 +11,11 @@ web dashboard, durable background jobs, and a single-container deployment.
 **No desktop environment. No X11. No VNC. No remote desktop.** The browser is the
 actual interface.
 
-> **Status:** active development on the `feat/docker-native-web-platform` branch,
-> forked from upstream at `c0414fb5` (`v7.14.0-6-gc0414fb5`). The engine packages
-> and the API/web layers are being built in parallel; the feature table below
-> reports only what is implemented and tested on this branch.
+> **Status:** complete on `main` — the Docker-native web platform is built,
+> integrated, and CI-green. Forked from upstream at `c0414fb5`
+> (`v7.14.0-6-gc0414fb5`); upstream `master` is still at that pin (zero drift
+> measured 2026-12-13). The feature table below reports only what is
+> implemented, tested, and browser-proven on this branch.
 
 ## What works today
 
@@ -49,9 +50,13 @@ monitor exactly-once enqueue, automation run-to-library, and restart
 recovery (interrupted claimed job requeued and completed; stale monitor run
 failed with its cursor preserved).
 
-**Container verification:** CI runs on this branch are green for `test` and
-`docker` (latest measured: scheduler seal `d96ae7cc` run `49070341534`,
-both jobs `success`). The amd64 image builds and the live container passes
+**Container verification:** CI on `main` is green for `test` and `docker`
+(latest measured: real-pages seal `3840399b` run `49076889322`, both jobs
+`success`). The dashboard's twelve formerly-placeholder desks (Library,
+Monitors, Favorites, Saved Searches, Automations, Analytics, Network,
+Sessions, History, Logs, Notifications, Backup) now render real API data —
+Sessions/History/Logs compose honestly from monitor runs, download jobs,
+and the live SSE stream where no dedicated endpoint exists. The amd64 image builds and the live container passes
 first-boot/readiness/non-root smoke. This fork is Docker-web only: CI builds
 `linux/amd64` solely (no multi-arch step, no native desktop builds). See
 `docs/FINAL-REPORT.md`.
@@ -61,7 +66,7 @@ first-boot/readiness/non-root smoke. This fork is Docker-web only: CI builds
 ```bash
 git clone https://github.com/YumamaX3/imgbrd-grabber.git
 cd imgbrd-grabber
-git checkout feat/docker-native-web-platform
+git checkout main
 docker compose up -d --build
 ```
 
