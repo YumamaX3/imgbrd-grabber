@@ -186,6 +186,7 @@ export async function startDownloadWorker(opts: StartWorkerOptions): Promise<Wor
     clock,
     download: createMonitorDownloadFn(adapterDeps),
     logger: log,
+    onRun: (run) => bus.emit('monitor.run', run),
   });
   const scheduler = new Scheduler({ store: monitorStore, executor, clock, logger: log });
   scheduler.start();

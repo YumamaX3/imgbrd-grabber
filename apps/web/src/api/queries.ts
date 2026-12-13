@@ -132,6 +132,25 @@ export interface EventStreamState {
  * permanently, so a closed stream is reopened with backoff, resuming after
  * the last seen id (?since=) so no event is lost across the gap.
  */
+/** Every named SSE event the server can write (`event: <name>` frames never
+ * fire `onmessage` — each name needs its own listener). Mirrors the shared
+ * EventName union; `message` covers unnamed frames defensively. */
+const SSE_EVENT_NAMES = [
+  'message',
+  'job.created',
+  'job.updated',
+  'job.progress',
+  'job.completed',
+  'job.failed',
+  'monitor.run',
+  'search.progress',
+  'source.health',
+  'notification',
+  'library.updated',
+  'automation.run',
+  'system.log',
+] as const;
+
 export function useEventStream(onState?: (s: EventStreamState) => void): EventStreamState {
   const qc = useQueryClient();
   const stateRef = useRef<EventStreamState>({ connected: false, lastEventId: null, lastEvent: null });
@@ -157,17 +176,26 @@ export function useEventStream(onState?: (s: EventStreamState) => void): EventSt
         attemptRef.current = 0;
         publish({ connected: true });
       };
-
-      source.onmessage = (msg: MessageEvent<string>) => {
-        let event: BusEvent;
+      const handleEvent = (msg: MessageEvent<string>): void => {
+        let data: unknown;
         try {
-          event = JSON.parse(msg.data) as BusEvent;
+          data = JSON.parse(msg.data) as unknown;
         } catch {
           return;
         }
+        // The server writes data: JSON.stringify(event.data) only — the
+        // envelope (id/name/at) rides the frame itself (lastEventId/type),
+        // never the payload. Wrap it so consumers always see a BusEvent.
+        const event: BusEvent = {
+          id: msg.lastEventId ? Number(msg.lastEventId) : (stateRef.current.lastEventId ?? 0) + 1,
+          name: msg.type === 'message' ? 'system.log' : msg.type,
+          at: new Date().toISOString(),
+          data,
+        };
         publish({ lastEvent: event, lastEventId: event.id });
         invalidateForEvent(qc, event);
       };
+      for (const name of SSE_EVENT_NAMES) source.addEventListener(name, handleEvent);
 
       source.onerror = () => {
         publish({ connected: false });

@@ -214,6 +214,43 @@ describe('MonitorExecutor', () => {
     expect(store.state.cursors.get('m1')).toEqual({ minDate: '2026-01-06T00:00:00.000Z', minId: 4 });
   });
 
+  it('notifies the onRun sink exactly once per finished run', async () => {
+    const clock = new FakeClock(new Date('2026-01-10T00:00:00.000Z'));
+    const store = new InMemoryStore();
+    store.add(monitor());
+    const search = searchFrom([image(1, '2026-01-09T00:00:00.000Z')]);
+    const runs: Array<{ monitorId: string; status: string; newCount: number }> = [];
+    const exec = new MonitorExecutor({
+      store,
+      search: search.fn,
+      clock,
+      onRun: (run) => runs.push({ monitorId: run.monitorId, status: run.status, newCount: run.newCount }),
+    });
+
+    const outcome = await exec.execute(monitor());
+    expect(outcome.status).toBe('success');
+    expect(runs).toEqual([{ monitorId: 'm1', status: 'success', newCount: 1 }]);
+  });
+
+  it('a throwing onRun sink never fails a persisted run', async () => {
+    const clock = new FakeClock(new Date('2026-01-10T00:00:00.000Z'));
+    const store = new InMemoryStore();
+    store.add(monitor());
+    const search = searchFrom([image(1, '2026-01-09T00:00:00.000Z')]);
+    const exec = new MonitorExecutor({
+      store,
+      search: search.fn,
+      clock,
+      onRun: () => {
+        throw new Error('sink exploded');
+      },
+    });
+
+    const outcome = await exec.execute(monitor());
+    expect(outcome.status).toBe('success');
+    expect(store.state.finishes).toHaveLength(1);
+  });
+
   it('honors maxItemsPerRun and leaves the cursor behind the unconsumed tail', async () => {
     const clock = new FakeClock(new Date('2026-01-10T00:00:00.000Z'));
     const store = new InMemoryStore();

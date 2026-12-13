@@ -10,6 +10,8 @@ export interface ExecutorDeps {
   clock: Clock;
   download?: DownloadFn;
   logger?: Logger;
+  /** Optional run-completion sink (e.g. the API event bus); called once per finished run, never for skipped claims. */
+  onRun?: (run: MonitorRun) => void;
 }
 
 export interface ExecutorOptions {
@@ -87,6 +89,7 @@ export class MonitorExecutor {
   private readonly clock: Clock;
   private readonly downloadFn: DownloadFn | undefined;
   private readonly logger: Logger | undefined;
+  private readonly onRun: ((run: MonitorRun) => void) | undefined;
   private readonly retryDelayMinutes: number;
   private readonly jitterRatio: number;
   private readonly random: (() => number) | undefined;
@@ -99,6 +102,7 @@ export class MonitorExecutor {
     this.clock = deps.clock;
     this.downloadFn = deps.download;
     this.logger = deps.logger;
+    this.onRun = deps.onRun;
     this.retryDelayMinutes = options.retryDelayMinutes ?? 5;
     this.jitterRatio = options.jitterRatio ?? 0;
     this.random = options.random;
@@ -148,6 +152,7 @@ export class MonitorExecutor {
         error: null,
       };
       await this.store.finishRun(claimed.runId, stripMonitorId(run));
+      this.notifyRun(run);
       await this.store.updateMonitor({
         ...current,
         lastRunAt: startedAt,
@@ -171,6 +176,7 @@ export class MonitorExecutor {
         error: `${classified.code}: ${classified.message}`,
       };
       await this.store.finishRun(claimed.runId, stripMonitorId(run));
+      this.notifyRun(run);
       const retryMinutes = classified.retryable ? Math.min(this.retryDelayMinutes, current.intervalMinutes) : current.intervalMinutes;
       await this.store.updateMonitor({
         ...current,
@@ -197,6 +203,16 @@ export class MonitorExecutor {
       admitted.push(img);
     }
     return admitted;
+  }
+
+  /** Fire the optional run sink; a throwing sink must never fail a persisted run. */
+  private notifyRun(run: MonitorRun): void {
+    if (!this.onRun) return;
+    try {
+      this.onRun(run);
+    } catch {
+      // sink errors are the sink's problem, never the run's
+    }
   }
 
   private jitterOptions(): { jitterRatio: number; random?: () => number } {

@@ -14,6 +14,8 @@ export interface TopBarProps {
   onOpenPalette: () => void;
   onOpenMobileNav: () => void;
   notificationCount?: number;
+  notifications?: import('../api/types').BusEvent[];
+  onClearNotifications?: () => void;
   connectionState?: 'online' | 'offline';
 }
 
@@ -41,6 +43,8 @@ export function TopBar({
   onOpenPalette,
   onOpenMobileNav,
   notificationCount = 0,
+  notifications = [],
+  onClearNotifications,
   connectionState = 'online',
 }: TopBarProps) {
   const [userMenuOpen, setUserMenuOpen] = useState(false);
@@ -124,11 +128,29 @@ export function TopBar({
                 <p className="text-sm font-semibold text-fg">Notifications</p>
                 <Badge tone="neutral">{notificationCount} new</Badge>
               </div>
-              <p className="rounded-md bg-surface-2 px-3 py-6 text-center text-xs text-fg-subtle">
-                {notificationCount > 0
-                  ? 'Events from the stream appear here as they arrive.'
-                  : 'You are all caught up. Live events appear here.'}
-              </p>
+              {notifications.length > 0 ? (
+                <>
+                  <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto">
+                    {notifications.slice(0, 20).map((event) => (
+                      <li key={event.id} className="rounded-md bg-surface-2 px-3 py-2 text-xs">
+                        <span className="font-medium text-fg">{event.name}</span>{' '}
+                        <span className="text-fg-subtle">
+                          {new Date(event.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  {onClearNotifications ? (
+                    <Button variant="ghost" size="sm" className="mt-2 w-full" onClick={onClearNotifications}>
+                      Clear
+                    </Button>
+                  ) : null}
+                </>
+              ) : (
+                <p className="rounded-md bg-surface-2 px-3 py-6 text-center text-xs text-fg-subtle">
+                  You are all caught up. Live events appear here as the stream delivers them.
+                </p>
+              )}
             </div>
           ) : null}
         </div>

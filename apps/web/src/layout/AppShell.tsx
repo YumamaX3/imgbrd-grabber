@@ -6,7 +6,8 @@ import { TopBar } from './TopBar';
 import { CommandPalette } from './CommandPalette';
 import { cn } from '../lib/cn';
 import { useTheme } from '../lib/useTheme';
-import { useCurrentUser, useEventStream } from '../api/queries';
+import { useCurrentUser, useEventStream, type EventStreamState } from '../api/queries';
+import type { BusEvent } from '../api/types';
 
 /** Persistent application chrome around every routed page. */
 export function AppShell() {
@@ -15,9 +16,18 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [notifications, setNotifications] = useState<BusEvent[]>([]);
   const currentUser = useCurrentUser();
 
-  const onStreamState = useCallback((s: { connected: boolean }) => setConnected(s.connected), []);
+  const onStreamState = useCallback((s: EventStreamState) => {
+    setConnected(s.connected);
+    const event = s.lastEvent;
+    if (event) {
+      setNotifications((prev) =>
+        prev.some((e) => e.id === event.id) ? prev : [event, ...prev].slice(0, 50),
+      );
+    }
+  }, []);
   useEventStream(onStreamState);
 
   useEffect(() => {
@@ -54,6 +64,9 @@ export function AppShell() {
           user={currentUser.data ?? null}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenMobileNav={() => setMobileNavOpen(true)}
+          notificationCount={notifications.length}
+          notifications={notifications}
+          onClearNotifications={() => setNotifications([])}
           connectionState={connected ? 'online' : 'offline'}
         />
         <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
