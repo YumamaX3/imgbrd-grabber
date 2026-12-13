@@ -3,8 +3,11 @@
  *
  * Path: on-disk bundled model -> source-compat sandbox (transpile + evaluate)
  * -> SSRF-guarded SourceRuntime -> source-engine searchSource -> the search
- * orchestrator's injected SearchExecutor. The host process owns every HTTP
- * request; untrusted model code never touches the network or the OS.
+ * orchestrator's injected SearchExecutor. Model code runs in a node:vm sandbox
+ * with no process/require/fetch and never performs HTTP itself (the host
+ * mediates every request through the SSRF guard). node:vm is NOT a hard
+ * security boundary against malicious code (see docs/SECURITY-REVIEW.md), so
+ * only bundled/trusted sources load here until out-of-process isolation lands.
  *
  * Authenticated sources (cookies/credentials) are not wired yet: the
  * source_credentials secrets are encrypted at rest but no decryption port is
