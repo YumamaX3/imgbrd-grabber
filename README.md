@@ -47,11 +47,13 @@ worker/scheduler loop is not started in bootstrap — those dashboard pages show
 honest empty/404 states.
 
 **Container verification:** CI run `49049480422` on `829b3128` is green —
-`test` and `docker` both `success`: the amd64 image builds, the live container
-passes first-boot/readiness/non-root smoke, and an amd64+arm64 buildx
-cross-build completes (images are not pushed). This proves packaging and clean
-container boot on both architectures, not the unwired HTTP routes. See
-`docs/FINAL-REPORT.md` § "Integration status — measured correction".
+`test` and `docker` both `success`. The amd64 image builds and the live
+container passes first-boot/readiness/non-root smoke; the multi-arch step
+compiles for `linux/amd64` and `linux/arm64` with `push: false`. **Only amd64
+was booted and smoke-tested — arm64 was buildx-compiled, never run** (no arm64
+runtime proof and no image publish). This proves packaging and amd64 clean
+boot, not the unwired HTTP routes. See `docs/FINAL-REPORT.md` § "Integration
+status — measured correction".
 
 ## Quick start
 

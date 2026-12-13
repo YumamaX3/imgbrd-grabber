@@ -17,11 +17,13 @@
 > (route controllers, DB-backed ports, worker and scheduler bootstrap, SPA
 > static serving). The 325 tests prove the packages, not the HTTP wiring.
 >
-> **Container verification update (same tide):** the production image now builds
-> and boots green in CI — run `49049480422` on `829b3128`, `test` + `docker` both
-> `success`: amd64 image build, live first-boot/readiness/non-root smoke, and an
-> amd64+arm64 buildx cross-build (no push). This proves packaging and clean
-> container boot on both architectures, not the unwired HTTP routes above.
+> **Container verification update (same tide):** CI run `49049480422` on
+> `829b3128`, `test` + `docker` both `success`. The amd64 image builds and the
+> live container passes first-boot/readiness/non-root smoke; the multi-arch
+> step compiles `linux/amd64` + `linux/arm64` with `push: false`. **Only amd64
+> was booted/smoked; arm64 was cross-compiled and never run** — no arm64
+> runtime proof and no image publish. This proves packaging and amd64 clean
+> boot, not the unwired HTTP routes above.
 
 
 Date: 2026-12-13 · Fork: `YumamaX3/imgbrd-grabber` · Branch: `feat/docker-native-web-platform`
