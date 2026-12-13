@@ -18,7 +18,7 @@ export function AboutPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <section className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-5">
           <div className="flex items-center gap-3">
-            <img src="/favicon.svg" alt="" className="size-12 rounded-lg" width={48} height={48} />
+            <img src="/logo-512.png" alt="Imgbrd Grabber logo" className="size-12 rounded-lg" width={48} height={48} />
             <div className="flex flex-col">
               <h2 className="text-lg font-semibold text-fg">Imgbrd Grabber</h2>
               <p className="text-sm text-fg-muted">Docker-native web platform successor to Imgbrd-Grabber.</p>

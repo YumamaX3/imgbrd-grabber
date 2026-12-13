@@ -61,7 +61,7 @@ export function TopBar({
       </Button>
 
       <Link to="/" className="flex items-center gap-2 pr-2" aria-label="Imgbrd Grabber home">
-        <img src="/favicon.svg" alt="" className="size-7 rounded-md" width={28} height={28} />
+        <img src="/favicon.png" alt="" className="size-7 rounded-md" width={28} height={28} />
         <span className="hidden text-sm font-semibold text-fg sm:inline">Imgbrd Grabber</span>
       </Link>
 

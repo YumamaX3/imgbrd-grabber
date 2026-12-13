@@ -56,7 +56,7 @@ export function LoginPage() {
     <div className="flex min-h-dvh items-center justify-center bg-bg p-4">
       <div className="w-full max-w-sm rounded-xl border border-border bg-surface p-6 shadow-[var(--app-shadow)]">
         <div className="mb-6 flex flex-col items-center gap-2 text-center">
-          <img src="/favicon.svg" alt="" className="size-10 rounded-lg" width={40} height={40} />
+          <img src="/favicon.png" alt="" className="size-10 rounded-lg" width={40} height={40} />
           <h1 className="text-xl font-semibold text-fg">
             {setupNeeded ? 'Set up Imgbrd Grabber' : 'Welcome back'}
           </h1>
