@@ -1,7 +1,7 @@
 # I18N Study — Upstream language files and a migration plan
 
 Measured from the checkout at `C:\Users\navis\Documents\My Project\Services\Imgbrd Grabber\repo`
-(branch `feat/docker-native-web-platform`, upstream pinned `c0414fb5` / `v7.14.0-6`), 2026-12-13.
+(measured on the then-named `feat/docker-native-web-platform` working branch — promoted to `main` and deleted 2026-12-13; upstream pinned `c0414fb5` / `v7.14.0-6`), 2026-12-13.
 Every count below was re-derived by parsing the files, not copied from memory.
 
 ---

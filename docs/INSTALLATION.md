@@ -5,7 +5,7 @@
 ```bash
 git clone https://github.com/YumamaX3/imgbrd-grabber.git
 cd imgbrd-grabber
-git checkout feat/docker-native-web-platform
+git checkout main
 docker compose up -d --build
 ```
 
