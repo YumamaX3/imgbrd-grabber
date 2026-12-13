@@ -52,10 +52,9 @@ failed with its cursor preserved).
 **Container verification:** CI runs on this branch are green for `test` and
 `docker` (latest measured: scheduler seal `d96ae7cc` run `49070341534`,
 both jobs `success`). The amd64 image builds and the live container passes
-first-boot/readiness/non-root smoke; the multi-arch step compiles for
-`linux/amd64` and `linux/arm64` with `push: false`. **Only amd64 was booted
-and smoke-tested — arm64 was buildx-compiled, never run** (no arm64 runtime
-proof and no image publish). See `docs/FINAL-REPORT.md`.
+first-boot/readiness/non-root smoke. This fork is Docker-web only: CI builds
+`linux/amd64` solely (no multi-arch step, no native desktop builds). See
+`docs/FINAL-REPORT.md`.
 
 ## Quick start
 

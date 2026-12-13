@@ -15,7 +15,7 @@ account (unless `AUTH_REQUIRED=false`).
 - Multi-stage build (`Dockerfile`): dependencies → build → minimal runtime.
 - Runtime: `node:22-bookworm-slim` + `tini` (signal handling) + optional `ffmpeg`.
 - Runs as the unprivileged `node` user (uid 1000); never as root.
-- Architectures: `linux/amd64`, `linux/arm64` (`docker buildx build --platform`).
+- Architecture: `linux/amd64` only — this fork is Docker-web only (no multi-arch build, no native desktop packaging).
 - Health check hits `/readyz` (a real database round-trip), not just a TCP port.
 
 ## Volumes

@@ -68,10 +68,16 @@ export function useSources() {
     queryKey: queryKeys.sources,
     queryFn: async () => {
       // The sources endpoint returns an envelope { sources: [...] }; unwrap it
-      // here so every consumer receives the array this hook advertises. Only
-      // fields the backend actually provides are mapped (id, name, enabled).
-      const envelope = await api.get<{ sources: Array<{ id: string; name: string; enabled: boolean }> }>('/sources');
-      return envelope.sources.map((s) => ({ id: s.id, name: s.name, enabled: s.enabled }));
+      // here so every consumer receives the array this hook advertises. Any
+      // non-envelope 200 body (error object, bare array, older server build)
+      // degrades to [] instead of throwing on `.map` — Overview and friends
+      // must render an honest empty state, never crash.
+      const envelope = await api.get<{ sources?: unknown }>('/sources');
+      const list = envelope && Array.isArray(envelope.sources) ? envelope.sources : [];
+      return list
+        .filter((s): s is { id: string; name: string; enabled: boolean } =>
+          typeof s === 'object' && s !== null && typeof (s as { id?: unknown }).id === 'string')
+        .map((s) => ({ id: s.id, name: typeof s.name === 'string' ? s.name : s.id, enabled: s.enabled === true }));
     },
     staleTime: 60_000,
   });

@@ -57,10 +57,3 @@ jobs:
           curl -fsS http://127.0.0.1:8787/healthz
           docker exec grabber-smoke id -u | grep -v '^0$'
           docker stop grabber-smoke && docker rm grabber-smoke
-      - name: Multi-arch build (no push)
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: false
-          cache-from: type=gha

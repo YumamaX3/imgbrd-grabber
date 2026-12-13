@@ -28,9 +28,8 @@
 > `docker` both `success` (the remaining-engines seal `376cead2` followed
 > with its test job green; docker job completing at report time). The amd64
 > image builds and the live container passes first-boot/readiness/non-root
-> smoke; the multi-arch step compiles `linux/amd64` + `linux/arm64` with
-> `push: false`. **Only amd64 was booted/smoked; arm64 was cross-compiled
-> and never run** — no arm64 runtime proof and no image publish.
+> smoke. This fork is Docker-web only: CI builds `linux/amd64` solely — no
+> multi-arch step and no native desktop builds. No image publish.
 
 
 Date: 2026-12-13 · Fork: `YumamaX3/imgbrd-grabber` · Branch: `feat/docker-native-web-platform`
@@ -113,10 +112,10 @@ command palette, theming and SSE updates.
 - **Multi-user RBAC enforcement on every route** — schema and auth primitives
   exist; default deployment is single-admin.
 - **Live OIDC verification** against a real provider (code path present).
-- **Live multi-arch image verification** — this host has no Docker binary, so
-  `docker buildx --platform linux/amd64,linux/arm64` and the compose stack were
-  not run here. The Dockerfile, entrypoint and CI buildx/smoke job are the
-  verification path; the runtime artifact itself was proven directly with Node.
+- **Docker-web only.** This fork ships a single `linux/amd64` container image;
+  there is no multi-arch build and no native desktop packaging. The
+  Dockerfile, entrypoint and CI build/smoke job are the verification path; the
+  runtime artifact itself was proven directly with Node.
 - Some advanced UI pages are honest empty states wired to the documented API
   rather than fully interactive forms.
 
@@ -177,10 +176,10 @@ credentials), `/downloads` (library), `/cache` (thumbnails), `/tmp/processing`.
 
 ## 14. CI/CD
 
-`.github/workflows/ci.yml`: install, `tsc -b`, full vitest, web build, Docker
-amd64 build + container smoke (readiness, non-root uid, health), and a
-no-push amd64+arm64 buildx verification. SBOM/provenance and image publish are
-documented next steps, not yet enabled.
+`.github/workflows/ci.yml` (the fork's only workflow): install, `tsc -b`, full
+vitest, web build, Docker `linux/amd64` build + container smoke (readiness,
+non-root uid, health). No multi-arch step and no native desktop builds.
+SBOM/provenance and image publish are documented next steps, not yet enabled.
 
 ## 15. Known limitations
 

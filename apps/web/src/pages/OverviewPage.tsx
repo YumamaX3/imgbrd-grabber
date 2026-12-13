@@ -36,8 +36,9 @@ export function OverviewPage() {
   const auth = useAuthStatus();
   const currentUser = useCurrentUser();
 
-  const enabledSources = sources.data?.filter((s) => s.enabled).length ?? 0;
-  const totalSources = sources.data?.length ?? 0;
+  const sourceList = Array.isArray(sources.data) ? sources.data : [];
+  const enabledSources = sourceList.filter((s) => s.enabled).length;
+  const totalSources = sourceList.length;
 
   return (
     <Page
