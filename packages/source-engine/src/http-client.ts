@@ -56,22 +56,31 @@ export interface HttpResult {
   finalUrl: string;
 }
 
+type LookupFamily = number | 'IPv4' | 'IPv6';
+
+function familyNumber(family: LookupFamily): 4 | 6 {
+  if (family === 'IPv4') return 4;
+  if (family === 'IPv6') return 6;
+  return family === 6 ? 6 : 4;
+}
+
 export function pinnedLookup(
   addresses: { address: string; family: 4 | 6 }[],
-): (hostname: string, options: { all?: boolean } | undefined, cb: (...args: never[]) => void) => void {
+): (hostname: string, options: { all?: boolean; family?: LookupFamily } | undefined, cb: (...args: never[]) => void) => void {
   if (addresses.length === 0) throw new AppError('NETWORK', 'No validated address to connect to');
   const pinned = addresses.map((a) => ({ address: a.address, family: a.family }));
-  // Node's lookup is dual-shaped: with { all: true } (what undici passes) the
-  // callback must receive the complete array; with all: false it receives
-  // (err, address, family) scalars. Every entry is already SSRF-validated, so
-  // answering from this list keeps the pin without a fresh DNS query.
+  // Dual shape: { all: true } (undici) takes the array, all: false takes scalars.
+  // Entries are already SSRF-validated, so answering from them runs no fresh DNS.
   return (_hostname, options, cb) => {
     const done = cb as (...args: unknown[]) => void;
+    const wanted = options?.family === undefined ? undefined : familyNumber(options.family);
+    const matching = wanted ? pinned.filter((a) => a.family === wanted) : pinned;
+    const usable = matching.length > 0 ? matching : pinned;
     if (options?.all) {
-      done(null, pinned);
+      done(null, usable);
       return;
     }
-    const first = pinned[0]!;
+    const first = usable[0]!;
     done(null, first.address, first.family);
   };
 }

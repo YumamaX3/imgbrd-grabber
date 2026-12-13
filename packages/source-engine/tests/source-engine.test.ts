@@ -152,4 +152,29 @@ describe('pinnedLookup', () => {
     }) as never);
     expect(got).toEqual(['104.26.11.35', 4]);
   });
+
+  const mixed = [
+    { address: '104.26.11.35', family: 4 as const },
+    { address: '2606:4700::1', family: 6 as const },
+  ];
+
+  it('honors the requested family in the scalar branch', () => {
+    const lookup = pinnedLookup(mixed);
+    let got: unknown[] = [];
+    lookup('wallhaven.cc', { all: false, family: 6 }, ((err: Error | null, address?: string, family?: number) => {
+      expect(err).toBeNull();
+      got = [address, family];
+    }) as never);
+    expect(got).toEqual(['2606:4700::1', 6]);
+  });
+
+  it('falls back to the whole pin when no address matches the requested family', () => {
+    const lookup = pinnedLookup(addresses);
+    let got: unknown[] = [];
+    lookup('wallhaven.cc', { all: false, family: 6 }, ((err: Error | null, address?: string, family?: number) => {
+      expect(err).toBeNull();
+      got = [address, family];
+    }) as never);
+    expect(got).toEqual(['104.26.11.35', 4]);
+  });
 });
