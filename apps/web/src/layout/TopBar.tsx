@@ -6,7 +6,7 @@ import { Badge } from '../components/Badge';
 import { Tooltip } from '../components/Tooltip';
 import { cn } from '../lib/cn';
 import type { ThemeController } from '../lib/useTheme';
-import type { AuthUser } from '../api/types';
+import type { AuthUser, BusEvent } from '../api/types';
 
 export interface TopBarProps {
   theme: ThemeController;
@@ -14,7 +14,7 @@ export interface TopBarProps {
   onOpenPalette: () => void;
   onOpenMobileNav: () => void;
   notificationCount?: number;
-  notifications?: import('../api/types').BusEvent[];
+  notifications?: BusEvent[];
   onClearNotifications?: () => void;
   connectionState?: 'online' | 'offline';
 }
