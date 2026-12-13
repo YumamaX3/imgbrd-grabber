@@ -56,21 +56,28 @@ export interface HttpResult {
   finalUrl: string;
 }
 
-function pinnedDispatcher(addresses: { address: string; family: 4 | 6 }[], proxyUrl?: string | null): Dispatcher {
+export function pinnedLookup(
+  addresses: { address: string; family: 4 | 6 }[],
+): (hostname: string, options: { all?: boolean } | undefined, cb: (...args: never[]) => void) => void {
   if (addresses.length === 0) throw new AppError('NETWORK', 'No validated address to connect to');
-  // undici's connect lookup is called with { all: true } and expects the
-  // complete address array back; answering with one address is rejected as
-  // ERR_INVALID_IP_ADDRESS. Every entry was already SSRF-validated, so returning
-  // them all keeps the pin (no fresh DNS) while letting the stack fall back
-  // across families when one route is unreachable.
   const pinned = addresses.map((a) => ({ address: a.address, family: a.family }));
-  const agentOptions = {
-    connect: {
-      lookup: (_hostname: string, _options: unknown, cb: (err: Error | null, address: { address: string; family: 4 | 6 }[]) => void) => {
-        cb(null, pinned);
-      },
-    },
+  // Node's lookup is dual-shaped: with { all: true } (what undici passes) the
+  // callback must receive the complete array; with all: false it receives
+  // (err, address, family) scalars. Every entry is already SSRF-validated, so
+  // answering from this list keeps the pin without a fresh DNS query.
+  return (_hostname, options, cb) => {
+    const done = cb as (...args: unknown[]) => void;
+    if (options?.all) {
+      done(null, pinned);
+      return;
+    }
+    const first = pinned[0]!;
+    done(null, first.address, first.family);
   };
+}
+
+function pinnedDispatcher(addresses: { address: string; family: 4 | 6 }[], proxyUrl?: string | null): Dispatcher {
+  const agentOptions = { connect: { lookup: pinnedLookup(addresses) } };
   return proxyUrl ? new ProxyAgent({ uri: proxyUrl, requestTls: {}, proxyTls: {}, ...agentOptions } as ConstructorParameters<typeof ProxyAgent>[0]) : new Agent(agentOptions);
 }
 

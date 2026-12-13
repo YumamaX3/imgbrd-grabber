@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { httpRequest, MemoryCookieJar, searchSource } from '../src/index.js';
+import { httpRequest, MemoryCookieJar, pinnedLookup, searchSource } from '../src/index.js';
 import { SsrfError } from '@grabber/shared';
 
 let server: http.Server;
@@ -124,5 +124,32 @@ describe('searchSource', () => {
     expect(img.ext).toBe('jpg');
     expect(img.tagsByType['artist']).toEqual(['someone']);
     expect(img.tags).toContainEqual({ name: 'cat_ears', type: 'general' });
+  });
+});
+
+describe('pinnedLookup', () => {
+  const addresses = [
+    { address: '104.26.11.35', family: 4 as const },
+    { address: '172.67.74.111', family: 4 as const },
+  ];
+
+  it('answers the full array when the caller asks for all addresses', () => {
+    const lookup = pinnedLookup(addresses);
+    let got: unknown[] = [];
+    lookup('wallhaven.cc', { all: true }, ((err: Error | null, list?: unknown[]) => {
+      expect(err).toBeNull();
+      got = list ?? [];
+    }) as never);
+    expect(got).toEqual(addresses);
+  });
+
+  it('answers scalars when the caller does not ask for all addresses', () => {
+    const lookup = pinnedLookup(addresses);
+    let got: unknown[] = [];
+    lookup('wallhaven.cc', { all: false }, ((err: Error | null, address?: string, family?: number) => {
+      expect(err).toBeNull();
+      got = [address, family];
+    }) as never);
+    expect(got).toEqual(['104.26.11.35', 4]);
   });
 });
