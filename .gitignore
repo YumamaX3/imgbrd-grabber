@@ -11,3 +11,6 @@ playwright-report/
 
 .boot/
 *.tsbuildinfo
+
+# tsc declaration build artifacts (not source)
+apps/web/dist-tsc/
