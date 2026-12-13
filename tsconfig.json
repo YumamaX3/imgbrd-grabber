@@ -1,0 +1,59 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/analytics"
+    },
+    {
+      "path": "packages/automation"
+    },
+    {
+      "path": "packages/domain"
+    },
+    {
+      "path": "packages/download-engine"
+    },
+    {
+      "path": "packages/filename"
+    },
+    {
+      "path": "packages/library"
+    },
+    {
+      "path": "packages/metadata"
+    },
+    {
+      "path": "packages/migration"
+    },
+    {
+      "path": "packages/network"
+    },
+    {
+      "path": "packages/notifications"
+    },
+    {
+      "path": "packages/scheduler"
+    },
+    {
+      "path": "packages/search-engine"
+    },
+    {
+      "path": "packages/shared"
+    },
+    {
+      "path": "packages/source-compat"
+    },
+    {
+      "path": "packages/source-engine"
+    },
+    {
+      "path": "packages/storage"
+    },
+    {
+      "path": "apps/api"
+    },
+    {
+      "path": "apps/web"
+    }
+  ]
+}

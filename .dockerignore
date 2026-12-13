@@ -1,0 +1,16 @@
+node_modules
+**/node_modules
+dist
+**/dist
+.git
+.boot
+data
+*.log
+test-results
+playwright-report
+coverage
+.vscode
+.idea
+src/gui
+src/gui-qml
+src/languages

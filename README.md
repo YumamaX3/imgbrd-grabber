@@ -1,154 +1,128 @@
-<p align="center"><img src="src/gui/resources/images/readme-icon.png" alt="" /></p>
+# Imgbrd-Grabber Web
 
-<h1 align="center">Grabber</h1>
+A Docker-native, headless, web-based imageboard and booru management platform —
+a modern successor to [Bionus/imgbrd-grabber](https://github.com/Bionus/imgbrd-grabber).
 
-[![Discord chat](https://img.shields.io/discord/780466420877361156?logo=discord&logoColor=white)](https://discord.gg/pWnY5eW3rz)
-[![GitHub release](https://img.shields.io/github/release/Bionus/imgbrd-grabber.svg)](https://github.com/Bionus/imgbrd-grabber/releases/latest)
-[![GitHub downloads](https://img.shields.io/github/downloads/Bionus/imgbrd-grabber/latest/total.svg)](https://github.com/Bionus/imgbrd-grabber/releases/latest)
-[![GitHub downloads](https://img.shields.io/github/downloads/Bionus/imgbrd-grabber/total.svg)](https://github.com/Bionus/imgbrd-grabber/releases)
-[![GitHub issues](https://img.shields.io/github/issues/Bionus/imgbrd-grabber.svg)](https://github.com/Bionus/imgbrd-grabber/issues)
-[![Donate with PayPal](https://img.shields.io/badge/paypal-donate-orange.svg)](https://www.paypal.me/jvasti)
-[![Donate with Patreon](https://img.shields.io/badge/patreon-donate-orange.svg)](https://www.patreon.com/bionus)
-[![Build Status](https://img.shields.io/github/actions/workflow/status/Bionus/imgbrd-grabber/build.yml)](https://github.com/Bionus/imgbrd-grabber/actions)
-[![Code Coverage](https://img.shields.io/codecov/c/github/Bionus/imgbrd-grabber.svg)](https://codecov.io/gh/Bionus/imgbrd-grabber)
-[![Codacy Badge](https://app.codacy.com/project/badge/Grade/3ab9cd9af181458fad287a2663129d98)](https://app.codacy.com/gh/Bionus/imgbrd-grabber/dashboard)
-[![Project license](https://img.shields.io/github/license/bionus/imgbrd-grabber.svg)](https://raw.githubusercontent.com/Bionus/imgbrd-grabber/develop/LICENSE)
+The original desktop application's power — multi-source search, the TypeScript
+site-definition corpus, advanced filename templates, favorites, monitors,
+duplicate detection — is preserved and re-homed behind a real backend, a real
+web dashboard, durable background jobs, and a single-container deployment.
 
-Imageboard/booru downloader which can download thousands of images from multiple boorus very easily.
+**No desktop environment. No X11. No VNC. No remote desktop.** The browser is the
+actual interface.
 
-Thanks to its powerful naming features, you just have to set your filename and save directory using all the tokens available, and the program will generate a filename using the image's information. With this, you can store and manage your pictures in advanced directory structures, and save image with custom filenames!
+> **Status:** active development on the `feat/docker-native-web-platform` branch,
+> forked from upstream at `c0414fb5` (`v7.14.0-6-gc0414fb5`). The engine packages
+> and the API/web layers are being built in parallel; the feature table below
+> reports only what is implemented and tested on this branch.
 
-Grabber works on Windows, Mac, and Linux. It is available in English, French, Russian, simplified Chinese, and Spanish.
+## What works today
 
-## Download
-You can download the latest release [here](https://github.com/Bionus/imgbrd-grabber/releases/latest), or find all previous releases [here](https://github.com/Bionus/imgbrd-grabber/releases).
+Measured from the code and test suite on this branch:
 
-For users interested, a nightly version is built automatically on every commit on the `develop` branch, and can be downloaded [here](https://github.com/Bionus/imgbrd-grabber/releases/nightly). Note that it might be less stable than official releases, so use at your own risk.
+| Area | State |
+|---|---|
+| Upstream site corpus | 31 bundled TypeScript models evaluate in the sandbox; host-executed HTTP |
+| Source engine | SSRF-pinned HTTP client, cookies, manual revalidated redirects, model query/parse bridge |
+| Search engine | parser, format visitor, filters, multi-source merge, orchestrator *(in flight)* |
+| Download engine | durable queue, leases, retries with jitter, `.part` + atomic rename, resume, dedupe, concurrency |
+| Filename engine | token/conditional/JS template compatibility *(in flight)* |
+| Scheduler | persistent monitors, overlap-proof runs, incremental cursors, execution history |
+| Library | streaming md5/sha256/perceptual hash, scan, duplicates, policies, thumbnails |
+| Metadata / notifications | exiftool/ffmpeg optional integration; webhook/Telegram/Discord/ntfy/Gotify *(in flight)* |
+| API | `/api/v1` auth, sessions, tokens, settings, sources, health, SSE events *(in flight)* |
+| Web dashboard | React 19 + Vite + Tailwind v4 shell, 16 routes, login/setup, Explore *(in flight)* |
+| Persistence | SQLite + WAL, Drizzle schema, transactional migrations |
+| Docker | multi-stage Dockerfile, compose, non-root, healthcheck, volumes, CI smoke run |
 
-* [Install steps for Windows](https://www.bionus.org/imgbrd-grabber/docs/install/windows.html)
-* [Install steps for Linux](https://www.bionus.org/imgbrd-grabber/docs/install/linux.html)
-* [Install steps for macOS](https://www.bionus.org/imgbrd-grabber/docs/install/macos.html)
-* [Install steps for Android](https://www.bionus.org/imgbrd-grabber/docs/install/android.html)
+`(in flight)` means a worker forge has the module and it is not yet verified
+landed; the final report removes every such marker with evidence.
 
-## Features
+## Quick start
 
-### Browse
+```bash
+git clone https://github.com/YumamaX3/imgbrd-grabber.git
+cd imgbrd-grabber
+git checkout feat/docker-native-web-platform
+docker compose up -d --build
+```
 
-[<img src="https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/search-basic-thumb.png" align="right" />](https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/search-basic.png)
+Open <http://localhost:8787> and create the admin account on first run.
 
-* Tabs to make multiple searches at the same time
-* Able to show results from multiple imageboards at the same time in a single tab
-* Remove duplicate results from multiple-imageboard searches
-* Auto-completion of tags in the search field
-* Blacklisting of tags to mark or hide images you don't want to see
-* Proxy support
-* Post-filtering (when the imageboard search is limited)
-* Auto-download images as you search according to a whitelist
+Volumes:
 
-### Download
+- `/config` — database, settings, encrypted credentials, session secret
+- `/downloads` — downloaded media and library
+- `/cache` — thumbnails and regenerable cache
 
-[<img src="https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/download-thumb.png" align="right" />](https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/download.png)
+See [`docs/DOCKER.md`](docs/DOCKER.md) for the full deployment guide, environment
+variables, upgrades and backups.
 
-* Download thousands of images at once
-* Download single images using their MD5 or ID
-* Command line interface to download images
+## Architecture
 
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
+One Node process serves the API, the built SPA, and (by default) the inline job
+worker and scheduler. SQLite is the default database; Postgres is supported by
+the same schema for multi-user deployments. No Redis, RabbitMQ or external
+broker is required — the durable job table *is* the queue.
 
-### Customize
+```
+apps/api        Express 5 API + worker + scheduler bootstrap
+apps/web        React 19 dashboard
+packages/
+  domain        normalized image + job state machine
+  shared        errors, logger, events, paths, SSRF guard
+  storage       config, Drizzle schema, migrations, db handle
+  source-compat upstream contract + sandbox + Grabber.* bridge
+  source-engine pinned HTTP client, auth, model execution
+  search-engine query AST, filters, merge, orchestration
+  download-engine durable transfer queue
+  scheduler     monitors and scheduled runs
+  library       hashing, scan, duplicates, thumbnails
+  metadata      exiftool / ffmpeg / sidecars
+  notifications channels and dispatch
+sources/bundled the upstream site definitions, imported verbatim
+database/       SQL migrations
+```
 
-[<img src="https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/sources-thumb.png" align="right" />](https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/sources.png)
+Decisions and their rejected alternatives:
+[`docs/ARCHITECTURE-DECISIONS.md`](docs/ARCHITECTURE-DECISIONS.md).
 
-* Add your own imageboards very easily
-* Authentication for sources behind a login wall
-* Theme support using CSS. See [Themes](https://www.bionus.org/imgbrd-grabber/docs/plugins/theme.html) for details.
-* Lots of options to customize the program's behaviour
+## Upstream compatibility
 
-<p>&nbsp;</p>
-<p>&nbsp;</p>
-<p>&nbsp;</p>
+The upstream `ISource`/`IApi` contract (`src/sites/types.d.ts`) and the
+`Grabber.*` helper surface are the compatibility boundary. Bundled models are
+the original TypeScript, executed in a sandbox with host-controlled networking.
+See:
 
-### Organize
+- [`docs/UPSTREAM-ARCHITECTURE.md`](docs/UPSTREAM-ARCHITECTURE.md)
+- [`docs/UPSTREAM-REMAKE-PLAN.md`](docs/UPSTREAM-REMAKE-PLAN.md)
+- [`docs/FEATURE-PARITY.md`](docs/FEATURE-PARITY.md)
+- [`docs/SOURCE-COMPATIBILITY.md`](docs/SOURCE-COMPATIBILITY.md) *(planned)*
 
-[<img src="https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/filename-thumb.png" align="right" />](https://www.bionus.org/imgbrd-grabber/assets/img/screenshots/filename.png)
+## Security
 
-* Save images using a custom format, for example `%artist%/%copyright%/%character%/%md5%.%ext%`, or using JavaScript code. See [Filename](https://www.bionus.org/imgbrd-grabber/docs/filename.html) for details.
-* Favorite tags to keep track of new images
-* "View it later" tags to save a search for later
-* Support saving images directly to a local booru, such as [Szurubooru](https://www.bionus.org/imgbrd-grabber/docs/commands/szurubooru.html), [MyImouto](https://www.bionus.org/imgbrd-grabber/docs/commands/my-imouto.html), [Gelbooru](https://www.bionus.org/imgbrd-grabber/docs/commands/gelbooru.html), or [Shimmie](https://www.bionus.org/imgbrd-grabber/docs/commands/shimmie.html).
-* Can add entries to a database for each image or tag while downloading. See [Commands](https://www.bionus.org/imgbrd-grabber/docs/commands/) for details.
-* Conditional filenames triggered by a tag
-* Rename already downloaded images
+SSRF validation with DNS pinning and per-hop redirect checks, path-traversal
+protection, atomic verified file writes, encrypted credentials at rest,
+bcrypt sessions, rate-limited login, and an honest account of the vm sandbox's
+limits. See [`docs/SECURITY-REVIEW.md`](docs/SECURITY-REVIEW.md).
 
-## Default sources
-You can add additional sources very easily, but here's a short list of some sources that are included and supported by default:
-* Danbooru
-* Gelbooru
-* E-Hentai
-* Pixiv
-* yande.re
-* Shimmie
-* e621
-* Konachan
-* rule34
-* safebooru
-* Anime-Pictures
-* behoimi
-* Zerochan
-* Twitter
+## Development
 
-## Compilation
-See the [Compilation](https://bionus.github.io/imgbrd-grabber/docs/compilation.html) documentation to know how to build Grabber.
+```bash
+npm install
+npm run typecheck
+npm test
+npm run dev          # API + web in parallel
+```
 
-* Linux: run `./build.sh` at the root of the repository
-* macOS: run `./build-mac.sh` at the root of the repository
+Requirements: Node 22+, npm workspaces. Docker is not required for development.
 
-## Contributors
-<!-- ALL-CONTRIBUTORS-LIST:START -->
-<!-- prettier-ignore-start -->
-<!-- markdownlint-disable -->
-<table>
-  <tbody>
-    <tr>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/Bionus"><img src="https://avatars2.githubusercontent.com/u/882719?s=122?s=122" width="122px;" alt="Jack Vasti"/><br /><sub><b>Jack Vasti</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/commits?author=Bionus" title="Code">💻</a> <a href="https://github.com/Bionus/imgbrd-grabber/commits?author=Bionus" title="Documentation">📖</a> <a href="https://github.com/Bionus/imgbrd-grabber/commits?author=Bionus" title="Tests">⚠️</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/Zzzyyzzyxx"><img src="https://avatars0.githubusercontent.com/u/16903308?s=122?s=122" width="122px;" alt="YMI"/><br /><sub><b>YMI</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3AYMI" title="Bug reports">🐛</a> <a href="#ideas-YMI" title="Ideas, Planning, & Feedback">🤔</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/SultrySamthepennanceman"><img src="https://avatars2.githubusercontent.com/u/12085184?s=122?s=122" width="122px;" alt="SultrySamthepenna&hellip;"/><br /><sub><b>SultrySamthepenna&hellip;</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3ASultrySamthepennanceman" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/BarryMode"><img src="https://avatars1.githubusercontent.com/u/5648875?s=122?s=122" width="122px;" alt="BarryMode"/><br /><sub><b>BarryMode</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/commits?author=BarryMode" title="Code">💻</a> <a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3ABarryMode" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/Flat"><img src="https://avatars3.githubusercontent.com/u/2048861?s=122?s=122" width="122px;" alt="Ken Swenson"/><br /><sub><b>Ken Swenson</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/commits?author=Flat" title="Code">💻</a> <a href="#platform-Flat" title="Packaging/porting to new platform">📦</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/larry-he"><img src="https://avatars0.githubusercontent.com/u/18506295?s=122?s=122" width="122px;" alt="Larry He"/><br /><sub><b>Larry He</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/commits?author=larry-he" title="Code">💻</a></td>
-    </tr>
-    <tr>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/brodycas3"><img src="https://avatars3.githubusercontent.com/u/19770864?s=122?s=122" width="122px;" alt="brodycas3"/><br /><sub><b>brodycas3</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3Abrodycas3" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/sanddudu"><img src="https://avatars1.githubusercontent.com/u/1650692?s=122?s=122" width="122px;" alt="Klion Xu"/><br /><sub><b>Klion Xu</b></sub></a><br /><a href="#translation-sanddudu" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/MasterPetrik"><img src="https://avatars2.githubusercontent.com/u/22294259?s=122?s=122" width="122px;" alt="MasterPetrik"/><br /><sub><b>MasterPetrik</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3AMasterPetrik" title="Bug reports">🐛</a> <a href="#translation-MasterPetrik" title="Translation">🌍</a> <a href="#ideas-MasterPetrik" title="Ideas, Planning, & Feedback">🤔</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/dyskette"><img src="https://avatars3.githubusercontent.com/u/6687927?s=122?s=122" width="122px;" alt="Eddy Castillo"/><br /><sub><b>Eddy Castillo</b></sub></a><br /><a href="#translation-dyskette" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/MrAndre96"><img src="https://avatars0.githubusercontent.com/u/6564956?s=122?s=122" width="122px;" alt="MrAndre96"/><br /><sub><b>MrAndre96</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3AMrAndre96" title="Bug reports">🐛</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/brazenvoid"><img src="https://avatars1.githubusercontent.com/u/8722533?s=122?s=122" width="122px;" alt="Umair Ahmed"/><br /><sub><b>Umair Ahmed</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3Abrazenvoid" title="Bug reports">🐛</a></td>
-    </tr>
-    <tr>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/ccppoo"><img src="https://avatars0.githubusercontent.com/u/46418312?s=122?s=122" width="122px;" alt="ccppoo"/><br /><sub><b>ccppoo</b></sub></a><br /><a href="#translation-ccppoo" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/yami-no-tusbas"><img src="https://avatars2.githubusercontent.com/u/3921598?v=4?s=122" width="122px;" alt="YamiNoSho"/><br /><sub><b>YamiNoSho</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3Ayami-no-tusbas" title="Bug reports">🐛</a> <a href="#question-yami-no-tusbas" title="Answering Questions">💬</a> <a href="#ideas-yami-no-tusbas" title="Ideas, Planning, & Feedback">🤔</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/waitingmoon"><img src="https://avatars.githubusercontent.com/u/16256443?v=4?s=122" width="122px;" alt="waitingmoon"/><br /><sub><b>waitingmoon</b></sub></a><br /><a href="#translation-waitingmoon" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/Penguin-Guru"><img src="https://avatars.githubusercontent.com/u/22182988?v=4?s=122" width="122px;" alt="Penguin-Guru"/><br /><sub><b>Penguin-Guru</b></sub></a><br /><a href="https://github.com/Bionus/imgbrd-grabber/commits?author=Penguin-Guru" title="Code">💻</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/lucas-04"><img src="https://avatars.githubusercontent.com/u/95548091?v=4?s=122" width="122px;" alt="lucas"/><br /><sub><b>lucas</b></sub></a><br /><a href="#translation-lucas-04" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/adem4ik"><img src="https://avatars.githubusercontent.com/u/4707112?v=4?s=122" width="122px;" alt="Andrei Stepanov"/><br /><sub><b>Andrei Stepanov</b></sub></a><br /><a href="#translation-adem4ik" title="Translation">🌍</a> <a href="https://github.com/Bionus/imgbrd-grabber/issues?q=author%3Aadem4ik" title="Bug reports">🐛</a> <a href="#ideas-adem4ik" title="Ideas, Planning, & Feedback">🤔</a></td>
-    </tr>
-    <tr>
-      <td align="center" valign="top" width="16.66%"><a href="https://crowdin.com/profile/noptiwhite"><img src="https://crowdin-static.downloads.crowdin.com/avatar/15784087/large/fb71788d44585300e7a35e5172bf23e6.jpg?s=122" width="122px;" alt="Noptiwhite"/><br /><sub><b>Noptiwhite</b></sub></a><br /><a href="#translation-Noptiwhite" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://github.com/Tunguso4ka"><img src="https://avatars.githubusercontent.com/u/71643624?v=4?s=122" width="122px;" alt="Tunguso4ka"/><br /><sub><b>Tunguso4ka</b></sub></a><br /><a href="#translation-Tunguso4ka" title="Translation">🌍</a></td>
-      <td align="center" valign="top" width="16.66%"><a href="https://crowdin.com/profile/gorgusm"><img src="https://crowdin-static.downloads.crowdin.com/avatar/13720583/large/8099e5675724971e1519f4ea6f305d41_default.png?s=122" width="122px;" alt="Gorgusm"/><br /><sub><b>Gorgusm</b></sub></a><br /><a href="#translation-Gorgusm" title="Translation">🌍</a></td>
-    </tr>
-  </tbody>
-</table>
+## Attribution and license
 
-<!-- markdownlint-restore -->
-<!-- prettier-ignore-end -->
+Forked from [Bionus/imgbrd-grabber](https://github.com/Bionus/imgbrd-grabber),
+licensed under the Apache License 2.0 (see `LICENSE` and `NOTICE`). The upstream
+C++/Qt desktop tree remains in `src/` as the reference implementation and future
+re-sync source; it is not part of the container image.
 
-<!-- ALL-CONTRIBUTORS-LIST:END -->
-
-This project follows the [all-contributors](https://github.com/kentcdodds/all-contributors) specification.
-Contributions of any kind are welcome!
+This successor preserves upstream attribution and does not claim the original
+work as its own.

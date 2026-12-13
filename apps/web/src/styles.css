@@ -1,0 +1,267 @@
+@import 'tailwindcss';
+
+/*
+ * Design system for the Imgbrd Grabber dashboard.
+ * Dark-first premium palette: a deep ocean ground, layered surfaces rising toward
+ * the reader, and a single teal accent that carries every interactive affordance.
+ * Light theme is a full peer, not an afterthought: same token names, inverted ladder.
+ * Every text/bg pair used in the app is measured in src/lib/contrast.test.ts.
+ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light dark;
+
+  /* Ground + surfaces (light theme: paper) */
+  --app-bg: #f6f8fa;
+  --app-surface: #ffffff;
+  --app-surface-2: #eef2f6;
+  --app-surface-3: #e3e9f0;
+  --app-border: #d3dbe5;
+  --app-border-strong: #75859c;
+
+  /* Ink (light theme: near-black on paper) */
+  --app-fg: #10161f;
+  --app-fg-muted: #4a5568;
+  --app-fg-subtle: #5b6b82;
+
+  /* Accent */
+  --app-accent: #0b6e66;
+  --app-accent-hover: #0a655f;
+  --app-accent-fg: #ffffff;
+  --app-accent-soft: #d5f0ec;
+
+  /* Semantics */
+  --app-danger: #b42318;
+  --app-danger-soft: #fde8e6;
+  --app-success: #116b3a;
+  --app-success-soft: #dcf3e6;
+  --app-warning: #8a5200;
+  --app-warning-soft: #fdf0d5;
+  --app-info: #1d4f91;
+  --app-info-soft: #e0ebfa;
+
+  --app-ring: #0d7a72;
+  --app-shadow: 0 1px 2px rgb(16 22 31 / 0.06), 0 8px 24px rgb(16 22 31 / 0.06);
+  --app-overlay: rgb(9 13 20 / 0.45);
+}
+
+.dark {
+  color-scheme: dark;
+
+  /* Ground + surfaces (dark theme: deep ocean) */
+  --app-bg: #060b14;
+  --app-surface: #0d1626;
+  --app-surface-2: #142034;
+  --app-surface-3: #1c2b44;
+  --app-border: #22314a;
+  --app-border-strong: #5a7396;
+
+  /* Ink (dark theme: pale sea-foam) */
+  --app-fg: #e9eff7;
+  --app-fg-muted: #a4b3c7;
+  --app-fg-subtle: #8698b1;
+
+  /* Accent */
+  --app-accent: #4fd1c5;
+  --app-accent-hover: #6ee0d5;
+  --app-accent-fg: #04140f;
+  --app-accent-soft: #123a3a;
+
+  /* Semantics */
+  --app-danger: #ff8a80;
+  --app-danger-soft: #3a1614;
+  --app-success: #6ee7a8;
+  --app-success-soft: #0f2e1f;
+  --app-warning: #f8c667;
+  --app-warning-soft: #33260d;
+  --app-info: #8ab4f8;
+  --app-info-soft: #12233d;
+
+  --app-ring: #4fd1c5;
+  --app-shadow: 0 1px 2px rgb(0 0 0 / 0.4), 0 12px 32px rgb(0 0 0 / 0.35);
+  --app-overlay: rgb(2 5 10 / 0.65);
+}
+
+@theme inline {
+  --color-bg: var(--app-bg);
+  --color-surface: var(--app-surface);
+  --color-surface-2: var(--app-surface-2);
+  --color-surface-3: var(--app-surface-3);
+  --color-border: var(--app-border);
+  --color-border-strong: var(--app-border-strong);
+
+  --color-fg: var(--app-fg);
+  --color-fg-muted: var(--app-fg-muted);
+  --color-fg-subtle: var(--app-fg-subtle);
+
+  --color-accent: var(--app-accent);
+  --color-accent-hover: var(--app-accent-hover);
+  --color-accent-fg: var(--app-accent-fg);
+  --color-accent-soft: var(--app-accent-soft);
+
+  --color-danger: var(--app-danger);
+  --color-danger-soft: var(--app-danger-soft);
+  --color-success: var(--app-success);
+  --color-success-soft: var(--app-success-soft);
+  --color-warning: var(--app-warning);
+  --color-warning-soft: var(--app-warning-soft);
+  --color-info: var(--app-info);
+  --color-info-soft: var(--app-info-soft);
+
+  --color-ring: var(--app-ring);
+
+  --font-sans: 'Inter var', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+
+  /* Typography scale */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.375rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.625rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.25rem;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 2.625rem;
+
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--app-border);
+  }
+
+  html {
+    background-color: var(--app-bg);
+    color: var(--app-fg);
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--app-bg);
+    color: var(--app-fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1, h2, h3, h4 {
+    font-weight: 600;
+    letter-spacing: -0.01em;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  /* One focus ring for the whole app: visible, high-contrast, never clipped. */
+  :focus-visible {
+    outline: 2px solid var(--app-ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  ::selection {
+    background: var(--app-accent-soft);
+    color: var(--app-fg);
+  }
+
+  ::placeholder {
+    color: var(--app-fg-subtle);
+    opacity: 1;
+  }
+
+  /* Thin, themed scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--app-border-strong) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--app-border-strong);
+    border-radius: 999px;
+    border: 2px solid var(--app-bg);
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+}
+
+@layer utilities {
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: var(--app-surface-2);
+    border-radius: var(--radius-md);
+  }
+  .skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--app-surface-3) 70%, transparent),
+      transparent
+    );
+    animation: skeleton-sweep 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes skeleton-sweep {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-fade-in {
+  animation: fade-in 160ms ease-out;
+}
+.animate-rise-in {
+  animation: rise-in 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Reduced motion: strip every non-essential animation and transition. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

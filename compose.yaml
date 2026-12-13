@@ -1,0 +1,39 @@
+name: imgbrd-grabber-web
+services:
+  grabber:
+    build: .
+    image: imgbrd-grabber-web:latest
+    container_name: imgbrd-grabber
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      TZ: ${TZ:-UTC}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      AUTH_REQUIRED: ${AUTH_REQUIRED:-true}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+    volumes:
+      - ./data/config:/config
+      - ./data/downloads:/downloads
+      - ./data/cache:/cache
+    # tmpfs is disposable processing space
+    tmpfs:
+      - /tmp/processing:size=2g
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: false
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1g

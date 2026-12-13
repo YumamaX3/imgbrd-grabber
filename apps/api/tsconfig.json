@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": { "outDir": "dist", "rootDir": "src", "composite": true, "noEmit": false, "types": ["node", "vitest/globals"], "tsBuildInfoFile": "dist/.tsbuildinfo" },
+  "include": ["src"],
+  "exclude": ["src/**/*.test.ts"],
+  "references": [
+    { "path": "../../packages/shared" }, { "path": "../../packages/domain" },
+    { "path": "../../packages/storage" }, { "path": "../../packages/source-compat" },
+    { "path": "../../packages/source-engine" }, { "path": "../../packages/search-engine" },
+    { "path": "../../packages/download-engine" }, { "path": "../../packages/scheduler" },
+    { "path": "../../packages/library" }, { "path": "../../packages/metadata" },
+    { "path": "../../packages/notifications" }
+  ]
+}

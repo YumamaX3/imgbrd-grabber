@@ -1,0 +1,19 @@
+{
+    "compilerOptions": {
+        "declaration": false,
+        "ignoreDeprecations": "6.0",
+        "module": "es6",
+        "noImplicitReturns": true,
+        "noUnusedLocals": true,
+        "strict": true,
+        "target": "es5",
+        "types": []
+    },
+    "include": [
+        "**/*.ts"
+    ],
+    "exclude": [
+        "test-*.ts",
+        "**/*.spec.ts",
+    ]
+}

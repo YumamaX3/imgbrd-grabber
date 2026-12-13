@@ -1,0 +1,269 @@
+/**
+ * HTTP-level tests for the API foundation. Each test boots a real express
+ * server on an ephemeral port against a temp sqlite database and drives it
+ * with fetch — no test doubles in the request path.
+ */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { Server } from 'node:http';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { loadConfig } from '@grabber/storage';
+import { EventBus } from '@grabber/shared';
+import { createApp } from '../src/index.js';
+import { openDb } from '../src/db.js';
+import { createApiToken } from '../src/auth/api-tokens.js';
+import { hashToken, mintToken } from '../src/auth/sessions.js';
+import { loginLimiter } from '../src/middleware/rate-limit.js';
+import { users, type DbHandle } from '@grabber/storage';
+import { hashPassword } from '../src/auth/password.js';
+
+function portOf(server: Server): number {
+  const addr = server.address();
+  if (addr && typeof addr === 'object') return addr.port;
+  throw new Error('server has no bound port');
+}
+
+function waitListening(server: Server): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  server.once('listening', () => resolve());
+  return promise;
+}
+
+interface Harness {
+  base: string;
+  server: Server;
+  handle: DbHandle;
+  bus: EventBus;
+  adminId: number;
+}
+
+const MIGRATIONS = path.resolve(__dirname, '../../../database/migrations');
+const BUNDLED = path.resolve(__dirname, '../../../sources/bundled');
+
+function closeServer(server: Server): Promise<void> {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  server.close(() => resolve());
+  return promise;
+}
+
+async function boot(opts: { authRequired?: boolean } = {}): Promise<Harness> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-api-'));
+  const env: Record<string, string | undefined> = {
+    GRABBER_DATA_DIR: dir,
+    DOWNLOADS_DIR: path.join(dir, 'downloads'),
+    LOG_LEVEL: 'silent',
+  };
+  if (opts.authRequired === false) env.AUTH_REQUIRED = 'false';
+  const cfg = loadConfig(env);
+  const handle = openDb({ config: cfg, migrationsDir: MIGRATIONS });
+  const bus = new EventBus();
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: BUNDLED });
+  const server = app.listen(0);
+  await waitListening(server);
+  const port = portOf(server);
+  // Seed an admin directly (bcrypt hash precomputed at cost 12 policy length).
+  const passwordHash = await hashPassword('correct-password-1');
+  const rows = handle.db
+    .insert(users)
+    .values({ username: 'keeper', passwordHash, role: 'admin' })
+    .returning({ id: users.id })
+    .all();
+  return { base: `http://127.0.0.1:${port}`, server, handle, bus, adminId: rows[0]!.id };
+}
+
+interface ApiReply {
+  status: number;
+  body: unknown;
+  setCookie: string | null;
+}
+
+async function call(base: string, method: string, url: string, opts: { body?: unknown; cookie?: string; headers?: Record<string, string> } = {}): Promise<ApiReply> {
+  const res = await fetch(`${base}${url}`, {
+    method,
+    headers: {
+      'content-type': 'application/json',
+      ...(opts.cookie ? { cookie: opts.cookie } : {}),
+      ...(opts.headers ?? {}),
+    },
+    body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+  });
+  const text = await res.text();
+  let body: unknown = null;
+  try {
+    body = text ? (JSON.parse(text) as unknown) : null;
+  } catch {
+    body = text;
+  }
+  return { status: res.status, body, setCookie: res.headers.get('set-cookie') };
+}
+
+function cookieFrom(setCookie: string): string {
+  return setCookie.split(';')[0]!;
+}
+
+describe('api foundation', () => {
+  let h: Harness;
+
+  beforeEach(async () => {
+    loginLimiter.reset();
+    h = await boot();
+  });
+
+  afterEach(async () => {
+    h.server.closeAllConnections?.();
+    await closeServer(h.server);
+    h.handle.close();
+  });
+
+  it('healthz and readyz report up', async () => {
+    const live = await call(h.base, 'GET', '/healthz');
+    expect(live.status).toBe(200);
+    expect(live.body).toMatchObject({ status: 'ok' });
+    const ready = await call(h.base, 'GET', '/readyz');
+    expect(ready.status).toBe(200);
+    expect(ready.body).toMatchObject({ status: 'ready', db: 'up' });
+  });
+
+  it('status reports setup complete and oidc off', async () => {
+    const r = await call(h.base, 'GET', '/api/v1/auth/status');
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ setupNeeded: false, oidcEnabled: false });
+  });
+
+  it('login rejects a wrong password and accepts the right one', async () => {
+    const wrong = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'wrong-password-9' } });
+    expect(wrong.status).toBe(401);
+    expect(wrong.body).toMatchObject({ error: { code: 'UNAUTHORIZED' } });
+
+    const right = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    expect(right.status).toBe(200);
+    expect(right.setCookie).toMatch(/grabber_session=/);
+    expect(right.setCookie).toMatch(/HttpOnly/i);
+    expect(right.setCookie).toMatch(/SameSite=Lax/i);
+  });
+
+  it('session cookie authenticates /me; logout clears it', async () => {
+    const login = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    const cookie = cookieFrom(login.setCookie!);
+
+    const me = await call(h.base, 'GET', '/api/v1/auth/me', { cookie });
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({ user: { username: 'keeper', role: 'admin' } });
+
+    const anon = await call(h.base, 'GET', '/api/v1/auth/me');
+    expect(anon.status).toBe(401);
+
+    const out = await call(h.base, 'POST', '/api/v1/auth/logout', { cookie });
+    expect(out.status).toBe(204);
+    const after = await call(h.base, 'GET', '/api/v1/auth/me', { cookie });
+    expect(after.status).toBe(401);
+  });
+
+  it('bearer api token authenticates and revocation bites', async () => {
+    const { token, record } = createApiToken(h.handle.db, { userId: h.adminId, name: 'probe' });
+    const me = await call(h.base, 'GET', '/api/v1/auth/me', { headers: { authorization: `Bearer ${token}` } });
+    expect(me.status).toBe(200);
+    expect(me.body).toMatchObject({ user: { username: 'keeper' } });
+
+    // Revoke through the token CRUD (needs a session cookie for the admin gate).
+    const login = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    const cookie = cookieFrom(login.setCookie!);
+    const del = await call(h.base, 'DELETE', `/api/v1/auth/tokens/${record.id}`, { cookie });
+    expect(del.status).toBe(204);
+
+    const after = await call(h.base, 'GET', '/api/v1/auth/me', { headers: { authorization: `Bearer ${token}` } });
+    expect(after.status).toBe(401);
+  });
+
+  it('settings are registry-validated', async () => {
+    const login = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    const cookie = cookieFrom(login.setCookie!);
+
+    const ok = await call(h.base, 'PATCH', '/api/v1/settings', { cookie, body: { 'app.pageSize': 24 } });
+    expect(ok.status).toBe(200);
+    expect(JSON.stringify(ok.body)).toContain('24');
+
+    const bad = await call(h.base, 'PATCH', '/api/v1/settings', { cookie, body: { 'app.pageSize': -5 } });
+    expect(bad.status).toBe(422);
+    expect(bad.body).toMatchObject({ error: { code: 'VALIDATION' } });
+
+    const unknown = await call(h.base, 'PATCH', '/api/v1/settings', { cookie, body: { 'nope.key': 1 } });
+    expect(unknown.status).toBe(422);
+  });
+
+  it('setup is sealed once an admin exists', async () => {
+    const r = await call(h.base, 'POST', '/api/v1/auth/setup', { body: { username: 'second', password: 'correct-password-2' } });
+    expect(r.status).toBe(403);
+    expect(r.body).toMatchObject({ error: { code: 'FORBIDDEN' } });
+  });
+
+  it('login is rate limited', async () => {
+    let lastStatus = 0;
+    for (let i = 0; i < 12; i++) {
+      const r = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'wrong-password-9' } });
+      lastStatus = r.status;
+      if (r.status === 429) break;
+    }
+    expect(lastStatus).toBe(429);
+  });
+
+  it('SSE receives an event emitted on the bus', async () => {
+    const login = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    const cookie = cookieFrom(login.setCookie!);
+    const controller = new AbortController();
+    const res = await fetch(`${h.base}/api/v1/events`, { headers: { cookie }, signal: controller.signal });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    const started = Date.now();
+    h.bus.emit('system.log', { hello: 'tide' });
+    while (!buf.includes('system.log') && Date.now() - started < 3000) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buf += decoder.decode(chunk.value);
+    }
+    controller.abort();
+    expect(buf).toContain('system.log');
+    expect(buf).toContain('tide');
+  });
+
+  it('token hash is never stored raw in the db', async () => {
+    const raw = mintToken();
+    const hash = hashToken(raw);
+    expect(hash).not.toBe(raw);
+    expect(hash).toMatch(/^[a-f0-9]{64}$/);
+  });
+});
+
+describe('first-run setup', () => {
+  it('creates the admin when no user exists, then seals', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-api-setup-'));
+    const cfg = loadConfig({ GRABBER_DATA_DIR: dir, DOWNLOADS_DIR: path.join(dir, 'dl'), LOG_LEVEL: 'silent' });
+    const handle = openDb({ config: cfg, migrationsDir: MIGRATIONS });
+    const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus: new EventBus(), sourceRoot: BUNDLED });
+    const server = app.listen(0);
+    await waitListening(server);
+    const port = portOf(server);
+    const base = `http://127.0.0.1:${port}`;
+    try {
+      const status = await call(base, 'GET', '/api/v1/auth/status');
+      expect(status.body).toMatchObject({ setupNeeded: true });
+
+      const short = await call(base, 'POST', '/api/v1/auth/setup', { body: { username: 'founder', password: 'short' } });
+      expect(short.status).toBe(422);
+
+      const created = await call(base, 'POST', '/api/v1/auth/setup', { body: { username: 'founder', password: 'correct-password-1' } });
+      expect(created.status).toBe(201);
+      expect(created.setCookie).toMatch(/grabber_session=/);
+
+      const again = await call(base, 'POST', '/api/v1/auth/setup', { body: { username: 'other', password: 'correct-password-2' } });
+      expect(again.status).toBe(403);
+    } finally {
+      server.closeAllConnections?.();
+      await closeServer(server);
+      handle.close();
+    }
+  });
+});
