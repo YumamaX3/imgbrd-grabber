@@ -9,7 +9,7 @@ import { Table } from '../components/Table';
 import { EmptyState } from '../components/EmptyState';
 import { SkeletonTable } from '../components/Skeleton';
 import { useToast } from '../components/Toast';
-import { api, ApiError } from '../api/client';
+import { api } from '../api/client';
 import type { JobView } from '../api/types';
 
 const STATE_TONE = {
@@ -30,45 +30,64 @@ const STATE_TONE = {
 
 type JobState = keyof typeof STATE_TONE;
 
-interface JobsResponse {
-  items: JobView[];
-  total?: number;
+interface DownloadsResponse {
+  jobs: JobView[];
 }
 
 export function DownloadsPage() {
   const toast = useToast();
   const [selected, setSelected] = useState<Set<number>>(new Set());
 
-  // The jobs route is not mounted on this build yet: a 404 is expected and
-  // rendered honestly instead of being treated as a generic failure.
+  // The queue lives at GET /downloads.
+  // The queue lives at GET /downloads -> { jobs: [...] }.
+  // Pause/resume are global queue controls; retry/cancel are per-job.
   const jobs = useQuery({
     queryKey: ['downloads'],
-    queryFn: () => api.get<JobsResponse>('/jobs', { query: { limit: 50 } }),
+    queryFn: async () => {
+      const envelope = await api.get<DownloadsResponse>('/downloads', { query: { limit: 50 } });
+      return Array.isArray(envelope?.jobs) ? envelope.jobs : [];
+    },
     retry: false,
   });
 
-  const notMounted = jobs.error instanceof ApiError && jobs.error.isNotMounted;
-  const rows = jobs.data?.items ?? [];
+  const rows = jobs.data ?? [];
+
+  const reportSettled = (action: string, settled: PromiseSettledResult<unknown>[]): void => {
+    const failed = settled.filter((r) => r.status === 'rejected');
+    if (failed.length === 0) {
+      toast.push({ tone: 'success', title: `${action} complete`, description: `${settled.length} job(s) updated.` });
+    } else {
+      const first = failed[0];
+      const message = first && first.status === 'rejected' && first.reason instanceof Error ? first.reason.message : 'Unknown error';
+      toast.push({ tone: 'error', title: `${action} partially failed`, description: `${settled.length - failed.length}/${settled.length} succeeded. ${message}` });
+    }
+  };
 
   const bulk = useMutation({
-    mutationFn: async (action: 'pause' | 'resume' | 'retry' | 'delete') => {
+    mutationFn: async (action: 'pause' | 'resume' | 'retry' | 'cancel') => {
       const ids = [...selected];
+      if (action === 'pause') {
+        await api.post('/downloads/pause');
+        return;
+      }
+      if (action === 'resume') {
+        await api.post('/downloads/resume');
+        return;
+      }
       if (ids.length === 0) return;
-      await api.post(`/jobs/${action}`, { ids });
+      const settled = await Promise.allSettled(
+        ids.map((id) => (action === 'retry' ? api.post(`/downloads/${id}/retry`) : api.post(`/downloads/${id}/cancel`))),
+      );
+      reportSettled(action === 'retry' ? 'Retry' : 'Cancel', settled);
+    },
+    onSuccess: (_data, action) => {
+      if (action === 'retry' || action === 'cancel') setSelected(new Set());
+      void jobs.refetch();
     },
     onError: (error) => {
-      if (error instanceof ApiError && error.isNotMounted) {
-        toast.push({
-          tone: 'info',
-          title: 'API not yet mounted',
-          description: `The /jobs/${'action'} route is not available on this server build.`,
-        });
-      } else {
-        toast.push({ tone: 'error', title: 'Action failed', description: error instanceof Error ? error.message : 'Unknown error' });
-      }
+      toast.push({ tone: 'error', title: 'Action failed', description: error instanceof Error ? error.message : 'Unknown error' });
     },
   });
-
   const allSelected = rows.length > 0 && selected.size === rows.length;
   const someSelected = selected.size > 0 && !allSelected;
 
@@ -91,17 +110,11 @@ export function DownloadsPage() {
     <Page
       header={{
         title: 'Downloads',
-        description: 'The download queue. Each row is a durable job with its own state machine; bulk actions apply to the selected rows.',
-        apiDocs: { href: '/api/v1/openapi.json', label: 'Jobs API' },
+        description: 'The download queue. Each row is a durable job with its own state machine; Pause/Resume control the whole queue, Retry/Cancel apply to selected jobs.',
+        apiDocs: { href: '/api/v1/openapi.json', label: 'Downloads API' },
       }}
     >
-      {notMounted ? (
-        <EmptyState
-          title="Download queue API not yet mounted"
-          description="The dashboard is ready: the table, status chips and bulk toolbar all wire to /api/v1/jobs. This server build answers 404 on that route, so there is nothing real to show yet."
-          docsLink={{ href: '/api/v1/openapi.json', label: 'Jobs API contract' }}
-        />
-      ) : jobs.isLoading ? (
+      {jobs.isLoading ? (
         <SkeletonTable rows={6} cols={5} />
       ) : jobs.error ? (
         <EmptyState
@@ -121,17 +134,17 @@ export function DownloadsPage() {
               {selected.size > 0 ? `${selected.size} selected` : `${rows.length} jobs`}
             </span>
             <div className="ml-auto flex flex-wrap items-center gap-1.5">
-              <Button size="sm" variant="outline" disabled={selected.size === 0} loading={bulk.isPending} onClick={() => bulk.mutate('pause')} leadingIcon={<Pause className="size-3.5" aria-hidden="true" />}>
-                Pause
+              <Button size="sm" variant="outline" loading={bulk.isPending} onClick={() => bulk.mutate('pause')} leadingIcon={<Pause className="size-3.5" aria-hidden="true" />}>
+                Pause queue
               </Button>
-              <Button size="sm" variant="outline" disabled={selected.size === 0} loading={bulk.isPending} onClick={() => bulk.mutate('resume')} leadingIcon={<Play className="size-3.5" aria-hidden="true" />}>
-                Resume
+              <Button size="sm" variant="outline" loading={bulk.isPending} onClick={() => bulk.mutate('resume')} leadingIcon={<Play className="size-3.5" aria-hidden="true" />}>
+                Resume queue
               </Button>
               <Button size="sm" variant="outline" disabled={selected.size === 0} loading={bulk.isPending} onClick={() => bulk.mutate('retry')} leadingIcon={<RotateCcw className="size-3.5" aria-hidden="true" />}>
-                Retry
+                Retry selected
               </Button>
-              <Button size="sm" variant="danger" disabled={selected.size === 0} loading={bulk.isPending} onClick={() => bulk.mutate('delete')} leadingIcon={<Trash className="size-3.5" aria-hidden="true" />}>
-                Delete
+              <Button size="sm" variant="danger" disabled={selected.size === 0} loading={bulk.isPending} onClick={() => bulk.mutate('cancel')} leadingIcon={<Trash className="size-3.5" aria-hidden="true" />}>
+                Cancel selected
               </Button>
             </div>
           </div>

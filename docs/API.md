@@ -67,13 +67,12 @@ the event stream and can be cancelled.
 
 | Method | Path | Description |
 |---|---|---|
-| POST | `/downloads` | enqueue images `{ images, profileId, priority }` |
-| GET | `/jobs` | durable queue with state filter, pagination |
-| GET | `/jobs/:id` | one job with attempts and progress |
-| POST | `/jobs/:id/(pause\|resume\|cancel\|retry)` | job control |
-| POST | `/jobs/retry-failed` | bulk retry |
-| POST | `/jobs/bulk` | batch operations |
-| GET | `/downloads/profiles` · POST/PATCH | download profiles |
+| POST | `/downloads/enqueue` | enqueue images `{ images, profileId, priority }` |
+| GET | `/downloads` | durable queue (`?state=&sourceId=&limit=`) → `{ jobs }` |
+| GET | `/downloads/:id` | one job with attempts and progress |
+| POST | `/downloads/:id/cancel` · `/downloads/:id/retry` · `/downloads/:id/priority` | per-job control |
+| POST | `/downloads/pause` · `/downloads/resume` | global queue pause/resume |
+| POST | `/downloads/retry-failed` · `/downloads/reorder` | bulk retry / reorder |
 
 Job states: `pending, queued, resolving, downloading, verifying, processing,
 completed, failed, retrying, paused, cancelled, skipped, duplicate`.
