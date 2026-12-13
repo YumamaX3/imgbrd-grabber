@@ -1,6 +1,8 @@
 import type { LucideIcon } from 'lucide-react';
 import {
+  Archive,
   Bookmark,
+  Bell,
   ChartColumn,
   Clock,
   Compass,
@@ -76,6 +78,8 @@ export const NAV_GROUPS: NavGroup[] = [
     label: 'Manage',
     items: [
       { to: '/sources', label: 'Sources', icon: Globe, description: 'Installed site sources, their APIs and health.', keywords: ['sites', 'sources', 'providers'] },
+      { to: '/notifications', label: 'Notifications', icon: Bell, description: 'Alert channels for monitors, automations and failures.', keywords: ['alerts', 'webhook', 'telegram', 'discord'] },
+      { to: '/backup', label: 'Backup', icon: Archive, description: 'Database backups, config export and restore.', keywords: ['restore', 'snapshot', 'export'] },
       { to: '/settings', label: 'Settings', icon: Settings, description: 'Server configuration and account preferences.', keywords: ['config', 'preferences', 'account'] },
       { to: '/about', label: 'About', icon: Info, description: 'Version, build and project links.', keywords: ['version', 'build', 'credits'] },
     ],

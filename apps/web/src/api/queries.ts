@@ -190,3 +190,402 @@ export function useEventStream(onState?: (s: EventStreamState) => void): EventSt
 
   return stateRef.current;
 }
+
+// ---- Library ---------------------------------------------------------------
+export interface LibraryGalleryParams {
+  limit?: number;
+  offset?: number;
+  sourceId?: string;
+  ext?: string;
+  minWidth?: number;
+  minHeight?: number;
+  order?: 'path' | 'mtime' | 'size';
+}
+
+export interface LibraryGalleryPage {
+  files: import('./types').LibraryFileView[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export function useLibraryGallery(params: LibraryGalleryParams) {
+  return useQuery({
+    queryKey: ['library', 'gallery', params] as const,
+    queryFn: () =>
+      api.get<LibraryGalleryPage>('/library', {
+        query: {
+          limit: params.limit,
+          offset: params.offset,
+          sourceId: params.sourceId,
+          ext: params.ext,
+          minWidth: params.minWidth,
+          minHeight: params.minHeight,
+          order: params.order,
+        },
+      }),
+    staleTime: 30_000,
+  });
+}
+
+export function useLibraryStats() {
+  return useQuery({
+    queryKey: ['library', 'stats'] as const,
+    queryFn: async () => (await api.get<{ stats: import('./types').LibraryStats }>('/library/stats')).stats,
+    staleTime: 30_000,
+  });
+}
+
+export function useLibraryDuplicates() {
+  return useQuery({
+    queryKey: ['library', 'duplicates'] as const,
+    queryFn: async () =>
+      (await api.get<{ groups: import('./types').DuplicateGroupView[]; wastedBytes: number }>('/library/duplicates')).groups,
+    staleTime: 30_000,
+  });
+}
+
+export function useLibraryMissing() {
+  return useQuery({
+    queryKey: ['library', 'missing'] as const,
+    queryFn: async () =>
+      (await api.get<{ files: import('./types').LibraryFileView[] }>('/library/missing')).files,
+    staleTime: 30_000,
+  });
+}
+
+export function useLibraryScan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body?: { roots?: string[]; markMissingDeleted?: boolean }) =>
+      api.post<unknown>('/library/scan', body ?? {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['library'] }),
+  });
+}
+
+// ---- Monitors --------------------------------------------------------------
+const MONITORS_KEY = ['monitors'] as const;
+
+export function useMonitors() {
+  return useQuery({
+    queryKey: MONITORS_KEY,
+    queryFn: async () => (await api.get<{ monitors: import('./types').MonitorView[] }>('/monitors')).monitors,
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateMonitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import('./types').MonitorFields) =>
+      api.post<{ monitor: import('./types').MonitorView }>('/monitors', body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: MONITORS_KEY }),
+  });
+}
+
+export function usePatchMonitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: string; body: Partial<import('./types').MonitorFields> & { enabled?: boolean } }) =>
+      api.patch<{ monitor: import('./types').MonitorView }>(`/monitors/${args.id}`, args.body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: MONITORS_KEY }),
+  });
+}
+
+export function useDeleteMonitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete<{ deleted: boolean }>(`/monitors/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: MONITORS_KEY }),
+  });
+}
+
+export function useRunMonitor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<{ outcome: unknown }>(`/monitors/${id}/run`, {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: MONITORS_KEY }),
+  });
+}
+
+export function useMonitorRuns(id?: string) {
+  return useQuery({
+    queryKey: ['monitors', 'runs', id ?? 'all'] as const,
+    queryFn: async () =>
+      (await api.get<{ runs: import('./types').MonitorRunView[] }>(id ? `/monitors/${id}/runs` : '/runs')).runs,
+    staleTime: 15_000,
+  });
+}
+
+// ---- Favorites ---------------------------------------------------------------
+const FAVORITES_KEY = ['favorites'] as const;
+
+export function useFavorites() {
+  return useQuery({
+    queryKey: FAVORITES_KEY,
+    queryFn: async () => (await api.get<{ favorites: import('./types').FavoriteView[] }>('/favorites')).favorites,
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateFavorite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import('./types').FavoriteFields) =>
+      api.post<{ favorite: import('./types').FavoriteView }>('/favorites', body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: FAVORITES_KEY }),
+  });
+}
+
+export function usePatchFavorite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: number; body: Partial<import('./types').FavoriteFields> }) =>
+      api.patch<{ favorite: import('./types').FavoriteView }>(`/favorites/${args.id}`, args.body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: FAVORITES_KEY }),
+  });
+}
+
+export function useDeleteFavorite() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete<{ deleted: boolean }>(`/favorites/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: FAVORITES_KEY }),
+  });
+}
+
+// ---- Saved searches ----------------------------------------------------------
+const SAVED_KEY = ['saved-searches'] as const;
+
+export function useSavedSearches() {
+  return useQuery({
+    queryKey: SAVED_KEY,
+    queryFn: async () =>
+      (await api.get<{ savedSearches: import('./types').SavedSearchView[] }>('/saved-searches')).savedSearches,
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateSavedSearch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import('./types').SavedSearchFields) =>
+      api.post<{ savedSearch: import('./types').SavedSearchView }>('/saved-searches', body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: SAVED_KEY }),
+  });
+}
+
+export function useDeleteSavedSearch() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete<{ deleted: boolean }>(`/saved-searches/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: SAVED_KEY }),
+  });
+}
+
+// ---- Automations -------------------------------------------------------------
+const AUTOMATIONS_KEY = ['automations'] as const;
+
+export function useAutomations() {
+  return useQuery({
+    queryKey: AUTOMATIONS_KEY,
+    queryFn: async () =>
+      (await api.get<{ automations: import('./types').AutomationView[] }>('/automations')).automations,
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateAutomation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import('./types').AutomationFields) =>
+      api.post<{ automation: import('./types').AutomationView }>('/automations', body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: AUTOMATIONS_KEY }),
+  });
+}
+
+export function usePatchAutomation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { id: number; body: Partial<import('./types').AutomationFields> }) =>
+      api.patch<{ automation: import('./types').AutomationView }>(`/automations/${args.id}`, args.body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: AUTOMATIONS_KEY }),
+  });
+}
+
+export function useDeleteAutomation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete<{ deleted: boolean }>(`/automations/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: AUTOMATIONS_KEY }),
+  });
+}
+
+export function useRunAutomation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.post<{ execution: unknown }>(`/automations/${id}/run`, {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: AUTOMATIONS_KEY }),
+  });
+}
+
+export function useAutomationRuns(id: number | null) {
+  return useQuery({
+    queryKey: ['automations', 'runs', id] as const,
+    enabled: id !== null,
+    queryFn: async () =>
+      (await api.get<{ runs: unknown[] }>(`/automations/${id}/runs`)).runs as Array<Record<string, unknown>>,
+    staleTime: 15_000,
+  });
+}
+
+// ---- Analytics -----------------------------------------------------------------
+export function useAnalyticsOverview() {
+  return useQuery({
+    queryKey: ['analytics', 'overview'] as const,
+    queryFn: () => api.get<import('./types').AnalyticsOverview>('/analytics/overview'),
+    staleTime: 30_000,
+  });
+}
+
+export function useDownloadsByDay(days: number) {
+  return useQuery({
+    queryKey: ['analytics', 'by-day', days] as const,
+    queryFn: async () => (await api.get<{ days: import('./types').DayCount[] }>('/analytics/downloads-by-day', { query: { days } })).days,
+    staleTime: 30_000,
+  });
+}
+
+export function useDownloadsBySource() {
+  return useQuery({
+    queryKey: ['analytics', 'by-source'] as const,
+    queryFn: async () =>
+      (await api.get<{ sources: import('./types').SourceCount[] }>('/analytics/downloads-by-source')).sources,
+    staleTime: 30_000,
+  });
+}
+
+export function useMonitorRunStats() {
+  return useQuery({
+    queryKey: ['analytics', 'monitor-runs'] as const,
+    queryFn: async () =>
+      (await api.get<{ monitors: import('./types').MonitorRunRow[] }>('/analytics/monitor-runs')).monitors,
+    staleTime: 30_000,
+  });
+}
+
+export function useSourceHealth() {
+  return useQuery({
+    queryKey: ['analytics', 'source-health'] as const,
+    queryFn: async () =>
+      (await api.get<{ sources: import('./types').SourceHealthRow[] }>('/analytics/source-health')).sources,
+    staleTime: 30_000,
+  });
+}
+
+export function useStorageByExt() {
+  return useQuery({
+    queryKey: ['analytics', 'storage-by-ext'] as const,
+    queryFn: async () =>
+      (await api.get<{ extensions: import('./types').StorageByExtRow[] }>('/analytics/storage-by-ext')).extensions,
+    staleTime: 30_000,
+  });
+}
+
+// ---- Network -------------------------------------------------------------------
+export function useProxy() {
+  return useQuery({
+    queryKey: ['network', 'proxy'] as const,
+    queryFn: async () => (await api.get<{ proxy: import('./types').ProxyView['proxy']; userAgent: string; ssrf: import('./types').ProxyView['ssrf'] }>('/network/proxy')),
+    staleTime: 60_000,
+  });
+}
+
+export function useTestProxy() {
+  return useMutation({
+    mutationFn: (body: { proxyUrl: string; targetUrl?: string }) =>
+      api.post<import('./types').ProxyTestResult>('/network/proxy/test', body),
+  });
+}
+
+export function useTestSource() {
+  return useMutation({
+    mutationFn: (body: { baseUrl: string }) =>
+      api.post<{ result: Record<string, unknown> }>('/network/source/test', body),
+  });
+}
+
+// ---- Notifications ---------------------------------------------------------------
+const NOTIFICATIONS_KEY = ['notifications'] as const;
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: NOTIFICATIONS_KEY,
+    queryFn: async () =>
+      (await api.get<{ notifications: import('./types').NotificationView[] }>('/notifications')).notifications,
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateNotification() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: import('./types').NotificationFields) =>
+      api.post<{ notification: import('./types').NotificationView }>('/notifications', body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
+  });
+}
+
+export function useDeleteNotification() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.delete<{ deleted: boolean }>(`/notifications/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: NOTIFICATIONS_KEY }),
+  });
+}
+
+export function useTestNotification() {
+  return useMutation({
+    mutationFn: (id: number) => api.post<{ result: unknown }>(`/notifications/${id}/test`, {}),
+  });
+}
+
+// ---- Backup ------------------------------------------------------------------------
+const BACKUPS_KEY = ['backup'] as const;
+
+export function useBackups() {
+  return useQuery({
+    queryKey: BACKUPS_KEY,
+    queryFn: async () => (await api.get<{ backups: import('./types').BackupView[] }>('/backup')).backups,
+    staleTime: 30_000,
+  });
+}
+
+export function useCreateBackup() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<{ backup: import('./types').BackupView }>('/backup', {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: BACKUPS_KEY }),
+  });
+}
+
+export function useRestoreBackup() {
+  return useMutation({
+    mutationFn: (name: string) =>
+      api.post<{ restored: boolean; restartRequired: boolean; safetyBackupPath: string }>('/backup/restore', { name }),
+  });
+}
+
+export function useExportConfig() {
+  return useMutation({
+    mutationFn: () => api.get<{ config: Record<string, unknown> }>('/backup/export-config'),
+  });
+}
+
+export function useImportConfig() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: unknown) => api.post<{ result: unknown }>('/backup/import-config', body),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: BACKUPS_KEY }),
+  });
+}

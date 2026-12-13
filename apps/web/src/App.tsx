@@ -8,7 +8,18 @@ import { SettingsPage } from './pages/SettingsPage';
 import { AboutPage } from './pages/AboutPage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
-import { PlaceholderPage, placeholderSpecs } from './pages/PlaceholderPage';
+import { LibraryPage } from './pages/LibraryPage';
+import { FavoritesPage } from './pages/FavoritesPage';
+import { SavedSearchesPage } from './pages/SavedSearchesPage';
+import { MonitorsPage } from './pages/MonitorsPage';
+import { HistoryPage } from './pages/HistoryPage';
+import { NetworkPage } from './pages/NetworkPage';
+import { SessionsPage } from './pages/SessionsPage';
+import { LogsPage } from './pages/LogsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { BackupPage } from './pages/BackupPage';
+import { AutomationsPage } from './pages/AutomationsPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
 import { SkeletonCard } from './components/Skeleton';
 import { useAuthStatus } from './api/queries';
 
@@ -35,18 +46,20 @@ export function App() {
       <Route element={<ShellGate />}>
         <Route index element={<OverviewPage />} />
         <Route path="explore" element={<ExplorePage />} />
-        <Route path="sessions" element={<PlaceholderPage spec={placeholderSpecs.sessions} />} />
+        <Route path="sessions" element={<SessionsPage />} />
         <Route path="downloads" element={<DownloadsPage />} />
-        <Route path="library" element={<PlaceholderPage spec={placeholderSpecs.library} />} />
-        <Route path="favorites" element={<PlaceholderPage spec={placeholderSpecs.favorites} />} />
-        <Route path="saved-searches" element={<PlaceholderPage spec={placeholderSpecs.savedSearches} />} />
-        <Route path="monitors" element={<PlaceholderPage spec={placeholderSpecs.monitors} />} />
+        <Route path="library" element={<LibraryPage />} />
+        <Route path="favorites" element={<FavoritesPage />} />
+        <Route path="saved-searches" element={<SavedSearchesPage />} />
+        <Route path="monitors" element={<MonitorsPage />} />
         <Route path="sources" element={<SourcesPage />} />
-        <Route path="automations" element={<PlaceholderPage spec={placeholderSpecs.automations} />} />
-        <Route path="history" element={<PlaceholderPage spec={placeholderSpecs.history} />} />
-        <Route path="analytics" element={<PlaceholderPage spec={placeholderSpecs.analytics} />} />
-        <Route path="network" element={<PlaceholderPage spec={placeholderSpecs.network} />} />
-        <Route path="logs" element={<PlaceholderPage spec={placeholderSpecs.logs} />} />
+        <Route path="automations" element={<AutomationsPage />} />
+        <Route path="history" element={<HistoryPage />} />
+        <Route path="analytics" element={<AnalyticsPage />} />
+        <Route path="network" element={<NetworkPage />} />
+        <Route path="logs" element={<LogsPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="backup" element={<BackupPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="about" element={<AboutPage />} />
       </Route>
