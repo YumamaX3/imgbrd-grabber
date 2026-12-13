@@ -16,6 +16,8 @@ import { createApp } from '../src/index.js';
 import type { SearchRouteDeps } from '../src/routes/search.js';
 import type { DownloadsRouteDeps } from '../src/routes/downloads.js';
 import { startDownloadWorker, type WorkerHandle } from '../src/worker.js';
+import { eq } from 'drizzle-orm';
+import { jobs as jobsTable } from '@grabber/storage';
 import { openDb } from '../src/db.js';
 import { createApiToken } from '../src/auth/api-tokens.js';
 import { hashToken, mintToken } from '../src/auth/sessions.js';
@@ -520,5 +522,22 @@ describe('downloads via the real queue and streaming transfer', () => {
   it('requires auth for the queue surface', async () => {
     const r = await call(h.base, 'GET', '/api/v1/downloads');
     expect(r.status).toBe(401);
+  });
+
+  it('lost-lease renew returns false while a live lease renews true', async () => {
+    const store = workerOut.handle!.store;
+    const job = store.insert({
+      fileUrl: `${upstreamBase}/img/lease.jpg`,
+      targetPath: path.join(fixtureDownloads, 'lease.jpg'),
+      priority: 0,
+    });
+    const claimed = await store.claimDue(1);
+    expect(claimed.map((j) => j.id)).toContain(job.id);
+    expect(await store.renewLease(job.id, 30_000)).toBe(true);
+    // Lease lost by expiry, then by reassignment: renewal must refuse both.
+    h.handle.db.update(jobsTable).set({ leaseExpiresAt: new Date(Date.now() - 1000).toISOString() }).where(eq(jobsTable.id, job.id)).run();
+    expect(await store.renewLease(job.id, 30_000)).toBe(false);
+    h.handle.db.update(jobsTable).set({ leaseOwner: 'other-worker', leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() }).where(eq(jobsTable.id, job.id)).run();
+    expect(await store.renewLease(job.id, 30_000)).toBe(false);
   });
 });

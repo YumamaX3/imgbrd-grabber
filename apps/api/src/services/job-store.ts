@@ -10,7 +10,7 @@
  *
  * Timestamp columns are TEXT (ISO-8601), matching the rest of the schema.
  */
-import { and, asc, desc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
 import { AppError, type Logger } from '@grabber/shared';
 import type { JobState, JobView } from '@grabber/domain';
 import {
@@ -163,11 +163,20 @@ export class DrizzleJobStore implements JobStore {
   }
 
   async renewLease(id: number, ms: number): Promise<boolean> {
-    const expiresAt = new Date(Date.now() + ms).toISOString();
+    // Only the live owner may renew: a lost, expired, or reassigned lease
+    // returns false so the queue knows it no longer owns the job (ports.ts).
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + ms).toISOString();
     const rows = this.db
       .update(jobs)
       .set({ leaseExpiresAt: expiresAt })
-      .where(eq(jobs.id, id))
+      .where(
+        and(
+          eq(jobs.id, id),
+          eq(jobs.leaseOwner, 'inline-worker'),
+          gt(jobs.leaseExpiresAt, now.toISOString()),
+        ),
+      )
       .returning({ id: jobs.id })
       .all();
     return rows.length > 0;
