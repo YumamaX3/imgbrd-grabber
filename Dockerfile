@@ -4,6 +4,11 @@
 
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
+# Native addons (better-sqlite3, and sharp fallback) may compile from source
+# when a prebuilt binary is unavailable; the slim image lacks the toolchain.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends python3 make g++ ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/domain/package.json packages/domain/
