@@ -58,10 +58,11 @@ export interface HttpResult {
 
 type LookupFamily = number | 'IPv4' | 'IPv6';
 
-function familyNumber(family: LookupFamily): 4 | 6 {
+function familyNumber(family: LookupFamily): 4 | 6 | undefined {
   if (family === 'IPv4') return 4;
   if (family === 'IPv6') return 6;
-  return family === 6 ? 6 : 4;
+  if (family === 4 || family === 6) return family;
+  return undefined;
 }
 
 export function pinnedLookup(

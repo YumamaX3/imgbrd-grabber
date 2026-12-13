@@ -177,4 +177,14 @@ describe('pinnedLookup', () => {
     }) as never);
     expect(got).toEqual(['104.26.11.35', 4]);
   });
+
+  it('treats family 0 as no preference instead of narrowing to IPv4', () => {
+    const lookup = pinnedLookup(mixed);
+    let got: unknown[] = [];
+    lookup('wallhaven.cc', { all: true, family: 0 }, ((err: Error | null, list?: unknown[]) => {
+      expect(err).toBeNull();
+      got = list ?? [];
+    }) as never);
+    expect(got).toEqual(mixed);
+  });
 });
