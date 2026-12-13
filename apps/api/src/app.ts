@@ -21,6 +21,7 @@ import { searchRouter, type SearchRouteDeps } from './routes/search.js';
 import { downloadsRouter, type DownloadsRouteDeps } from './routes/downloads.js';
 import { libraryRouter, type LibraryRouteDeps } from './routes/library.js';
 import { DrizzleLibraryStore } from './services/library-store.js';
+import { monitorsRouter, type MonitorsRouteDeps } from './routes/monitors.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -35,6 +36,8 @@ export interface AppDeps {
   downloads?: DownloadsRouteDeps;
   /** Library composition; defaults to a store over the app DB when omitted. */
   library?: LibraryRouteDeps;
+  /** Monitors composition; present when the scheduler worker is composed. */
+  monitors?: MonitorsRouteDeps;
 }
 
 function moduleDir(): string {
@@ -95,6 +98,9 @@ export function createApp(deps: AppDeps): Express {
     bus: app.locals.bus as EventBus,
     log,
   };
+  if (deps.monitors) {
+    api.use('/', monitorsRouter(deps.db, cfg, deps.monitors));
+  }
   api.use('/library', libraryRouter(deps.db, cfg, libraryDeps));
   api.use('/events', eventsRouter(app.locals.bus as EventBus, deps.db, cfg));
   app.use('/api/v1', api);

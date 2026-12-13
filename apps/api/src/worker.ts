@@ -20,16 +20,23 @@ import {
   type RecoveryFileSystemPort,
   type RecoveryJobStore,
 } from '@grabber/download-engine';
+import { MonitorExecutor, Scheduler, recoverStaleRuns, type Clock } from '@grabber/scheduler';
 import type { AppConfig } from './config.js';
+import { defaultSourceRoot } from './app.js';
 import type { AppDb } from '@grabber/storage';
 import { DrizzleJobStore } from './services/job-store.js';
 import { NodeFileSystem } from './services/node-fs.js';
 import { createDownloader } from './services/downloader.js';
 import { DrizzleLibraryStore } from './services/library-store.js';
+import { DrizzleMonitorStore } from './services/monitor-store.js';
+import { createMonitorDownloadFn, createMonitorSearchFn } from './services/scheduler-adapters.js';
 
 export interface WorkerHandle {
   store: DrizzleJobStore;
   queue: DownloadQueue;
+  monitorStore: DrizzleMonitorStore;
+  executor: MonitorExecutor;
+  scheduler: Scheduler;
   stop(): Promise<void>;
 }
 
@@ -90,6 +97,10 @@ export interface StartWorkerOptions {
   log?: Logger;
   /** Test/operator SSRF override; production leaves undefined (env policy). */
   ssrfPolicy?: SsrfPolicy;
+  /** Bundled sources root for monitor searches; production resolves from cfg. */
+  sourceRoot?: string;
+  /** Per-source loopback base overrides for controlled fixtures. */
+  sourceBaseUrls?: Record<string, string>;
 }
 
 export async function startDownloadWorker(opts: StartWorkerOptions): Promise<WorkerHandle> {
@@ -141,10 +152,53 @@ export async function startDownloadWorker(opts: StartWorkerOptions): Promise<Wor
   void queue.start().catch((err) => log?.error({ err }, 'download queue loop exited'));
   log?.info({ active: queue.activeCount }, 'download worker started');
 
+  // Scheduler: recover stale runs FIRST, then poll. The executor's atomic
+  // claim (DB-backed) refuses a second live run per monitor, so restarts and
+  // overlapping ticks can never double-fire the same monitor.
+  const monitorStore = new DrizzleMonitorStore(db, log);
+  try {
+    const stale = await recoverStaleRuns(monitorStore);
+    if (stale.failed > 0 || stale.rescheduled > 0) {
+      log?.info({ stale }, 'monitor stale-run recovery complete');
+    }
+  } catch (err) {
+    log?.error({ err }, 'monitor stale-run recovery failed; continuing');
+  }
+  const clock: Clock = { now: () => new Date() };
+  const adapterDeps = {
+    db,
+    bundledRoot: opts.sourceRoot ?? defaultSourceRoot(),
+    cfg,
+    jobStore: store,
+    library,
+    downloadsRoot: cfg.downloadsDir,
+    notifyJobs: (jobIds: number[]) => queue.enqueue({ jobIds }),
+    log,
+    ...(opts.sourceBaseUrls ? { sourceBaseUrls: opts.sourceBaseUrls } : {}),
+    ssrfPolicy: opts.ssrfPolicy ?? {
+      allowHosts: cfg.ssrfAllowHosts,
+      allowPrivate: cfg.ssrfAllowPrivate,
+    },
+  };
+  const executor = new MonitorExecutor({
+    store: monitorStore,
+    search: createMonitorSearchFn(adapterDeps),
+    clock,
+    download: createMonitorDownloadFn(adapterDeps),
+    logger: log,
+  });
+  const scheduler = new Scheduler({ store: monitorStore, executor, clock, logger: log });
+  scheduler.start();
+  log?.info({ pending: scheduler.pending }, 'monitor scheduler started');
+
   return {
     store,
     queue,
+    monitorStore,
+    executor,
+    scheduler,
     stop: async () => {
+      await scheduler.stop().catch(() => undefined);
       await queue.stop().catch(() => undefined);
     },
   };

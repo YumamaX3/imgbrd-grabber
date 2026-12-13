@@ -19,7 +19,10 @@ export async function main(): Promise<void> {
     worker = await startDownloadWorker({ db: handle.db, bus, cfg, log });
     downloadDeps = { store: worker.store, queue: worker.queue, downloadsRoot: cfg.downloadsDir, log };
   }
-  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, logger: log, downloads: downloadDeps });
+  const monitorsDeps = worker
+    ? { store: worker.monitorStore, scheduler: worker.scheduler, executor: worker.executor, log }
+    : undefined;
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, logger: log, downloads: downloadDeps, monitors: monitorsDeps });
   const server = app.listen(cfg.port, cfg.host, () => {
     log.info({ port: cfg.port, host: cfg.host }, 'api listening');
   });
