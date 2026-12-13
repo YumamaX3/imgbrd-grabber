@@ -57,12 +57,17 @@ export interface HttpResult {
 }
 
 function pinnedDispatcher(addresses: { address: string; family: 4 | 6 }[], proxyUrl?: string | null): Dispatcher {
-  const first = addresses[0];
-  if (!first) throw new AppError('NETWORK', 'No validated address to connect to');
+  if (addresses.length === 0) throw new AppError('NETWORK', 'No validated address to connect to');
+  // undici's connect lookup is called with { all: true } and expects the
+  // complete address array back; answering with one address is rejected as
+  // ERR_INVALID_IP_ADDRESS. Every entry was already SSRF-validated, so returning
+  // them all keeps the pin (no fresh DNS) while letting the stack fall back
+  // across families when one route is unreachable.
+  const pinned = addresses.map((a) => ({ address: a.address, family: a.family }));
   const agentOptions = {
     connect: {
-      lookup: (_hostname: string, _options: unknown, cb: (err: Error | null, address: string, family: number) => void) => {
-        cb(null, first.address, first.family);
+      lookup: (_hostname: string, _options: unknown, cb: (err: Error | null, address: { address: string; family: 4 | 6 }[]) => void) => {
+        cb(null, pinned);
       },
     },
   };
