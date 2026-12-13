@@ -144,6 +144,14 @@ export function downloadsRouter(db: AppDb, cfg: AppConfig, deps: DownloadsRouteD
           md5: image.md5 ?? null,
           priority: body.priority,
           profileId,
+          payload: JSON.stringify({
+            ...(image.pageUrl ? { pageUrl: image.pageUrl } : {}),
+            ...(image.width !== undefined ? { width: image.width } : {}),
+            ...(image.height !== undefined ? { height: image.height } : {}),
+            ...(image.rating ? { rating: image.rating } : {}),
+            ...(image.score !== undefined ? { score: image.score } : {}),
+            ...(image.tags ? { tags: image.tags } : {}),
+          }),
         });
         inserted.push(view);
       }

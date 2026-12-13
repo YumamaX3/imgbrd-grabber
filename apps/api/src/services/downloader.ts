@@ -23,6 +23,7 @@ import {
 } from '@grabber/download-engine';
 import { jobs, type AppDb } from '@grabber/storage';
 import type { DrizzleJobStore } from './job-store.js';
+import type { DrizzleLibraryStore } from './library-store.js';
 
 export interface CreateDownloaderOptions {
   db: AppDb;
@@ -32,6 +33,8 @@ export interface CreateDownloaderOptions {
   userAgent?: string | null;
   maxBytes?: number;
   log?: Logger;
+  /** When present, completed downloads are indexed into the library at once. */
+  library?: DrizzleLibraryStore;
 }
 
 export function createDownloader(opts: CreateDownloaderOptions): Downloader {
@@ -79,6 +82,41 @@ export function createDownloader(opts: CreateDownloaderOptions): Downloader {
       opts.db.update(jobs).set({ md5: result.md5 }).where(eq(jobs.id, job.id)).run();
     } catch (err) {
       opts.log?.warn({ err, id: job.id }, 'failed to record download md5');
+    }
+
+    // Index the published file immediately (a later rescan reconciles drift).
+    if (opts.library) {
+      try {
+        let width: number | undefined;
+        let height: number | undefined;
+        try {
+          // Dimensions live in the durable row payload (JobView hides it);
+          // read through the store's recovery surface rather than the view.
+          const row = opts.store.getRecoverable(job.id);
+          const payload = JSON.parse(row?.payload ?? '{}') as { width?: unknown; height?: unknown };
+          if (typeof payload.width === 'number') width = payload.width;
+          if (typeof payload.height === 'number') height = payload.height;
+        } catch {
+          /* payload is opaque metadata; absence is fine */
+        }
+        const dot = job.targetPath.lastIndexOf('.');
+        const ext = dot >= 0 ? job.targetPath.slice(dot).toLowerCase() : '';
+        opts.library.upsertFile({
+          path: job.targetPath,
+          size: result.bytesTotal,
+          mtime: Date.now(),
+          ext,
+          md5: result.md5,
+          sha256: result.sha256,
+          ...(width !== undefined ? { width } : {}),
+          ...(height !== undefined ? { height } : {}),
+          ...(job.sourceId ? { sourceId: job.sourceId } : {}),
+          ...(job.imageKey ? { imageKey: job.imageKey } : {}),
+          deletedAt: null,
+        });
+      } catch (err) {
+        opts.log?.warn({ err, id: job.id, path: job.targetPath }, 'library index on complete failed');
+      }
     }
 
     return {

@@ -43,6 +43,7 @@ interface Harness {
   handle: DbHandle;
   bus: EventBus;
   adminId: number;
+  downloadsDir: string;
 }
 
 const MIGRATIONS = path.resolve(__dirname, '../../../database/migrations');
@@ -83,7 +84,7 @@ async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sou
     .values({ username: 'keeper', passwordHash, role: 'admin' })
     .returning({ id: users.id })
     .all();
-  return { base: `http://127.0.0.1:${port}`, server, handle, bus, adminId: rows[0]!.id };
+  return { base: `http://127.0.0.1:${port}`, server, handle, bus, adminId: rows[0]!.id, downloadsDir: cfg.downloadsDir };
 }
 
 interface ApiReply {
@@ -539,5 +540,80 @@ describe('downloads via the real queue and streaming transfer', () => {
     expect(await store.renewLease(job.id, 30_000)).toBe(false);
     h.handle.db.update(jobsTable).set({ leaseOwner: 'other-worker', leaseExpiresAt: new Date(Date.now() + 60_000).toISOString() }).where(eq(jobsTable.id, job.id)).run();
     expect(await store.renewLease(job.id, 30_000)).toBe(false);
+  });
+});
+
+describe('library gallery and scan reconciliation', () => {
+  let h: Harness;
+  // Minimal valid 1x1 JPEG (SOI..EOI) the node hasher can read dimensions from.
+  const JPEG_1X1 = Buffer.from(
+    '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==',
+    'base64',
+  );
+
+  beforeEach(async () => {
+    loginLimiter.reset();
+    h = await boot();
+  });
+
+  afterEach(async () => {
+    h.server.closeAllConnections?.();
+    await closeServer(h.server);
+    h.handle.close();
+  });
+
+  async function loginCookie(): Promise<string> {
+    const login = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    return cookieFrom(login.setCookie!);
+  }
+
+  it('scans a real file into the gallery with hashes, then reconciles its deletion', async () => {
+    const cookie = await loginCookie();
+    const root = path.join(h.downloadsDir, `lib-fixture-${Date.now()}`);
+    fs.mkdirSync(root, { recursive: true });
+    const filePath = path.join(root, 'cat.jpg');
+    fs.writeFileSync(filePath, JPEG_1X1);
+    try {
+      const scan = await call(h.base, 'POST', '/api/v1/library/scan', { cookie, body: { roots: [root] } });
+      expect(scan.status).toBe(200);
+      const summary = (scan.body as { summary: { scanned: number; indexed: number } }).summary;
+      expect(summary.scanned).toBe(1);
+      expect(summary.indexed).toBe(1);
+
+      const gallery = await call(h.base, 'GET', '/api/v1/library?limit=10', { cookie });
+      expect(gallery.status).toBe(200);
+      const gbody = gallery.body as { files: Array<{ path: string; md5?: string; sha256?: string; width?: number }>; total: number };
+      expect(gbody.total).toBeGreaterThanOrEqual(1);
+      const found = gbody.files.find((f) => f.path === filePath);
+      expect(found).toBeDefined();
+      expect(found!.md5).toMatch(/^[0-9a-f]{32}$/);
+      expect(found!.sha256).toMatch(/^[0-9a-f]{64}$/);
+
+      // Delete the file and rescan: the row is soft-deleted, not erased.
+      fs.unlinkSync(filePath);
+      const rescan = await call(h.base, 'POST', '/api/v1/library/scan', { cookie, body: { roots: [root] } });
+      expect(rescan.status).toBe(200);
+      const missing = await call(h.base, 'GET', '/api/v1/library/missing', { cookie });
+      const mbody = missing.body as { files: Array<{ path: string }> };
+      expect(mbody.files.map((f) => f.path)).toContain(filePath);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('requires auth for the library surface', async () => {
+    const r = await call(h.base, 'GET', '/api/v1/library');
+    expect(r.status).toBe(401);
+  });
+
+  it('refuses a scan root outside the downloads directory with 422', async () => {
+    const cookie = await loginCookie();
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-escape-'));
+    try {
+      const r = await call(h.base, 'POST', '/api/v1/library/scan', { cookie, body: { roots: [outside] } });
+      expect(r.status).toBe(422);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
   });
 });

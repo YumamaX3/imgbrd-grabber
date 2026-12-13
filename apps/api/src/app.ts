@@ -19,6 +19,8 @@ import { eventsRouter } from './events.js';
 import { defaultWebRoot, mountWeb } from './web-static.js';
 import { searchRouter, type SearchRouteDeps } from './routes/search.js';
 import { downloadsRouter, type DownloadsRouteDeps } from './routes/downloads.js';
+import { libraryRouter, type LibraryRouteDeps } from './routes/library.js';
+import { DrizzleLibraryStore } from './services/library-store.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -31,6 +33,8 @@ export interface AppDeps {
   searchDeps?: SearchRouteDeps;
   /** Present when the download worker is composed (production / integration tests). */
   downloads?: DownloadsRouteDeps;
+  /** Library composition; defaults to a store over the app DB when omitted. */
+  library?: LibraryRouteDeps;
 }
 
 function moduleDir(): string {
@@ -84,6 +88,14 @@ export function createApp(deps: AppDeps): Express {
   if (deps.downloads) {
     api.use('/downloads', downloadsRouter(deps.db, cfg, deps.downloads));
   }
+  const libraryDeps: LibraryRouteDeps = deps.library ?? {
+    store: new DrizzleLibraryStore(deps.db),
+    downloadsRoot: cfg.downloadsDir,
+    cacheDir: cfg.cacheDir,
+    bus: app.locals.bus as EventBus,
+    log,
+  };
+  api.use('/library', libraryRouter(deps.db, cfg, libraryDeps));
   api.use('/events', eventsRouter(app.locals.bus as EventBus, deps.db, cfg));
   app.use('/api/v1', api);
 

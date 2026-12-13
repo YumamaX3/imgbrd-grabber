@@ -55,8 +55,8 @@ type RecoverableRow = JobView & {
   leaseExpiresAt: string | null;
   partPath: string | null;
   md5: string | null;
+  payload: string;
 };
-
 function toRecoverable(row: JobRow): RecoverableRow {
   return {
     ...toView(row),
@@ -64,6 +64,7 @@ function toRecoverable(row: JobRow): RecoverableRow {
     leaseExpiresAt: row.leaseExpiresAt,
     partPath: row.partPath,
     md5: row.md5,
+    payload: row.payload,
   };
 }
 

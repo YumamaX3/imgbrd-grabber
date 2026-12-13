@@ -25,6 +25,7 @@ import type { AppDb } from '@grabber/storage';
 import { DrizzleJobStore } from './services/job-store.js';
 import { NodeFileSystem } from './services/node-fs.js';
 import { createDownloader } from './services/downloader.js';
+import { DrizzleLibraryStore } from './services/library-store.js';
 
 export interface WorkerHandle {
   store: DrizzleJobStore;
@@ -109,6 +110,7 @@ export async function startDownloadWorker(opts: StartWorkerOptions): Promise<Wor
     log?.error({ err }, 'download recovery failed; continuing with durable rows as-is');
   }
 
+  const library = new DrizzleLibraryStore(db);
   const downloader = createDownloader({
     db,
     store,
@@ -120,6 +122,7 @@ export async function startDownloadWorker(opts: StartWorkerOptions): Promise<Wor
     userAgent: cfg.userAgent,
     maxBytes: cfg.maxDownloadBytes > 0 ? cfg.maxDownloadBytes : Number.POSITIVE_INFINITY,
     log,
+    library,
   });
 
   const queueOptions: QueueOptions = {
