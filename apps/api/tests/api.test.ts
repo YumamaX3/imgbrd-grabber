@@ -47,7 +47,7 @@ function closeServer(server: Server): Promise<void> {
   return promise;
 }
 
-async function boot(opts: { authRequired?: boolean } = {}): Promise<Harness> {
+async function boot(opts: { authRequired?: boolean; webRoot?: string | null } = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-api-'));
   const env: Record<string, string | undefined> = {
     GRABBER_DATA_DIR: dir,
@@ -58,7 +58,7 @@ async function boot(opts: { authRequired?: boolean } = {}): Promise<Harness> {
   const cfg = loadConfig(env);
   const handle = openDb({ config: cfg, migrationsDir: MIGRATIONS });
   const bus = new EventBus();
-  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: BUNDLED });
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: BUNDLED, webRoot: opts.webRoot ?? null });
   const server = app.listen(0);
   await waitListening(server);
   const port = portOf(server);
@@ -265,5 +265,46 @@ describe('first-run setup', () => {
       await closeServer(server);
       handle.close();
     }
+  });
+});
+
+describe('web SPA static serving', () => {
+  let webDir: string;
+  let h: Harness;
+
+  beforeEach(async () => {
+    webDir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-web-'));
+    fs.writeFileSync(path.join(webDir, 'index.html'), '<!doctype html><div id="app">spa</div>');
+    fs.mkdirSync(path.join(webDir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(webDir, 'assets', 'app.js'), 'console.log(1)');
+    h = await boot({ webRoot: webDir });
+  });
+
+  afterEach(async () => {
+    h.server.closeAllConnections?.();
+    await closeServer(h.server);
+    h.handle.close();
+    fs.rmSync(webDir, { recursive: true, force: true });
+  });
+
+  it('serves assets, falls back for client routes, keeps JSON 404 for api and missing files', async () => {
+    const root = await call(h.base, 'GET', '/');
+    expect(root.status).toBe(200);
+    expect(String(root.body)).toContain('id="app"');
+
+    const asset = await call(h.base, 'GET', '/assets/app.js');
+    expect(asset.status).toBe(200);
+    expect(String(asset.body)).toContain('console.log');
+
+    const clientRoute = await call(h.base, 'GET', '/explore');
+    expect(clientRoute.status).toBe(200);
+    expect(String(clientRoute.body)).toContain('id="app"');
+
+    const apiMiss = await call(h.base, 'GET', '/api/v1/does-not-exist');
+    expect(apiMiss.status).toBe(404);
+    expect(apiMiss.body).toMatchObject({ error: { code: 'NOT_FOUND' } });
+
+    const missingAsset = await call(h.base, 'GET', '/assets/nope.js');
+    expect(missingAsset.status).toBe(404);
   });
 });

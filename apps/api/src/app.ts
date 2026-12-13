@@ -16,6 +16,7 @@ import { healthRouter } from './routes/health.js';
 import { settingsRouter } from './routes/settings.js';
 import { sourcesRouter } from './routes/sources.js';
 import { eventsRouter } from './events.js';
+import { defaultWebRoot, mountWeb } from './web-static.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -24,6 +25,7 @@ export interface AppDeps {
   bus?: EventBus;
   logger?: Logger;
   sourceRoot?: string;
+  webRoot?: string | null;
 }
 
 function moduleDir(): string {
@@ -75,6 +77,9 @@ export function createApp(deps: AppDeps): Express {
   api.use('/sources', sourcesRouter(deps.db, cfg, app.locals.sourceRoot as string));
   api.use('/events', eventsRouter(app.locals.bus as EventBus, deps.db, cfg));
   app.use('/api/v1', api);
+
+  const webRoot = deps.webRoot === undefined ? defaultWebRoot() : deps.webRoot;
+  if (webRoot) mountWeb(app, webRoot);
 
   app.use(notFound);
   app.use(errorHandler(log));
