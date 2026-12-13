@@ -13,7 +13,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { AppError, type Logger } from '@grabber/shared';
 import type { AppDb } from '@grabber/storage';
-import { LibraryScanner, NodeHasher } from '@grabber/library';
+import { LibraryScanner, NodeHasher, THUMBNAIL_PRESETS, ThumbnailCache } from '@grabber/library';
 import type { AppConfig } from '../config.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { DrizzleLibraryStore } from '../services/library-store.js';
@@ -85,6 +85,39 @@ export function libraryRouter(db: AppDb, cfg: AppConfig, deps: LibraryRouteDeps)
       const file = store.findByPath(p);
       if (!file) throw new AppError('NOT_FOUND', 'library file not found');
       res.json({ file });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  /**
+   * Confined thumbnail serving: the source file is resolved through its
+   * library row (never a raw client path), the cache key is the row's content
+   * SHA-256, and the generated file is asserted inside cacheDir before it is
+   * streamed. Unhashed rows are refused — a rescan hashes them.
+   */
+  const thumbs = new ThumbnailCache(deps.cacheDir);
+  router.get('/thumb', async (req: Request, res: Response, next) => {
+    try {
+      const p = typeof req.query.path === 'string' ? req.query.path : '';
+      const size = typeof req.query.size === 'string' && req.query.size ? req.query.size : 'thumb';
+      if (!p) throw new AppError('VALIDATION', 'path query parameter is required');
+      if (!Object.prototype.hasOwnProperty.call(THUMBNAIL_PRESETS, size)) {
+        throw new AppError('VALIDATION', `unknown thumbnail size: ${size}`);
+      }
+      const file = store.findByPath(p);
+      if (!file || file.deletedAt !== null) throw new AppError('NOT_FOUND', 'library file not found');
+      if (!file.sha256) throw new AppError('VALIDATION', 'library file has no sha256 yet; run a scan first');
+      const result = await thumbs.get(file.path, size, file.sha256);
+      const cacheReal = await fs.realpath(deps.cacheDir).catch(() => path.resolve(deps.cacheDir));
+      const thumbReal = await fs.realpath(result.path);
+      const rel = path.relative(cacheReal, thumbReal);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) {
+        throw new AppError('INTERNAL', 'thumbnail escaped the cache directory');
+      }
+      res.setHeader('content-type', 'image/webp');
+      res.setHeader('x-thumbnail-cached', result.cached ? 'true' : 'false');
+      res.sendFile(thumbReal);
     } catch (err) {
       next(err);
     }

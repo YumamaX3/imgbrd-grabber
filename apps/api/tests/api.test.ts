@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
+import { createHash } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -511,6 +512,15 @@ describe('downloads via the real queue and streaming transfer', () => {
     expect(landed.equals(PAYLOAD)).toBe(true);
     // No leftover partial beside the published file.
     expect(fs.existsSync(`${target}.part`)).toBe(false);
+    // Completion-indexing: the published file is already in the gallery with
+    // its real content MD5 — no manual scan was run to put it there.
+    const expectedMd5 = createHash('md5').update(PAYLOAD).digest('hex');
+    const gallery = await call(h.base, 'GET', '/api/v1/library?limit=10', { cookie });
+    expect(gallery.status).toBe(200);
+    const gbody = gallery.body as { files: Array<{ path: string; md5?: string }> };
+    const indexed = gbody.files.find((f) => f.path === target);
+    expect(indexed).toBeDefined();
+    expect(indexed!.md5).toBe(expectedMd5);
     void fixtureDownloads;
   });
 
@@ -588,6 +598,14 @@ describe('library gallery and scan reconciliation', () => {
       expect(found).toBeDefined();
       expect(found!.md5).toMatch(/^[0-9a-f]{32}$/);
       expect(found!.sha256).toMatch(/^[0-9a-f]{64}$/);
+      const thumbRes = await fetch(`${h.base}/api/v1/library/thumb?path=${encodeURIComponent(filePath)}&size=thumb`, {
+        headers: { cookie },
+      });
+      expect(thumbRes.status).toBe(200);
+      expect(thumbRes.headers.get('content-type')).toContain('image/webp');
+      expect(['true', 'false']).toContain(thumbRes.headers.get('x-thumbnail-cached'));
+      const thumbBytes = Buffer.from(await thumbRes.arrayBuffer());
+      expect(thumbBytes.length).toBeGreaterThan(0);
 
       // Delete the file and rescan: the row is soft-deleted, not erased.
       fs.unlinkSync(filePath);
