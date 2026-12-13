@@ -44,9 +44,14 @@ auth/sessions/tokens, settings, sources and SSE events. Search execution,
 downloads/jobs, library, monitors/scheduler, favorites, automations, analytics,
 backup/migration, network and notifications are not yet routed, and the inline
 worker/scheduler loop is not started in bootstrap — those dashboard pages show
-honest empty/404 states. The production image is written but not yet built/run
-in CI on this branch (no local Docker; the workflow trigger was widened to run
-it). See `docs/FINAL-REPORT.md` § "Integration status — measured correction".
+honest empty/404 states.
+
+**Container verification:** CI run `49049480422` on `829b3128` is green —
+`test` and `docker` both `success`: the amd64 image builds, the live container
+passes first-boot/readiness/non-root smoke, and an amd64+arm64 buildx
+cross-build completes (images are not pushed). This proves packaging and clean
+container boot on both architectures, not the unwired HTTP routes. See
+`docs/FINAL-REPORT.md` § "Integration status — measured correction".
 
 ## Quick start
 

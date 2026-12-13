@@ -12,11 +12,16 @@
 > favorites, saved searches, monitors and the scheduler loop, automations,
 > analytics, backup/restore + migration apply, network configuration, and
 > notification configuration. The corresponding dashboard pages render honest
-> 404/empty states. Therefore "all pages work end-to-end", "complete backend",
-> and a verified production image are **not yet true**; the remaining work is
-> the API→engine integration wave (route controllers, DB-backed ports, worker
-> and scheduler bootstrap, SPA static serving), followed by a green container
-> build/boot in CI. The 325 tests prove the packages, not the HTTP wiring.
+> 404/empty states. Therefore "all pages work end-to-end" and "complete backend"
+> are **not yet true**; the remaining work is the API→engine integration wave
+> (route controllers, DB-backed ports, worker and scheduler bootstrap, SPA
+> static serving). The 325 tests prove the packages, not the HTTP wiring.
+>
+> **Container verification update (same tide):** the production image now builds
+> and boots green in CI — run `49049480422` on `829b3128`, `test` + `docker` both
+> `success`: amd64 image build, live first-boot/readiness/non-root smoke, and an
+> amd64+arm64 buildx cross-build (no push). This proves packaging and clean
+> container boot on both architectures, not the unwired HTTP routes above.
 
 
 Date: 2026-12-13 · Fork: `YumamaX3/imgbrd-grabber` · Branch: `feat/docker-native-web-platform`
