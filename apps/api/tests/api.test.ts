@@ -11,9 +11,11 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@grabber/storage';
-import { EventBus } from '@grabber/shared';
+import { EventBus, type SsrfPolicy } from '@grabber/shared';
 import { createApp } from '../src/index.js';
 import type { SearchRouteDeps } from '../src/routes/search.js';
+import type { DownloadsRouteDeps } from '../src/routes/downloads.js';
+import { startDownloadWorker, type WorkerHandle } from '../src/worker.js';
 import { openDb } from '../src/db.js';
 import { createApiToken } from '../src/auth/api-tokens.js';
 import { hashToken, mintToken } from '../src/auth/sessions.js';
@@ -50,7 +52,7 @@ function closeServer(server: Server): Promise<void> {
   return promise;
 }
 
-async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sourceRoot?: string; searchDeps?: SearchRouteDeps } = {}): Promise<Harness> {
+async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sourceRoot?: string; searchDeps?: SearchRouteDeps; downloads?: boolean; downloadDeps?: { ssrfPolicy?: SsrfPolicy }; workerOut?: { handle: WorkerHandle | null } } = {}): Promise<Harness> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-api-'));
   const env: Record<string, string | undefined> = {
     GRABBER_DATA_DIR: dir,
@@ -61,7 +63,14 @@ async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sou
   const cfg = loadConfig(env);
   const handle = openDb({ config: cfg, migrationsDir: MIGRATIONS });
   const bus = new EventBus();
-  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: opts.sourceRoot ?? BUNDLED, webRoot: opts.webRoot ?? null, searchDeps: opts.searchDeps });
+  let worker: WorkerHandle | null = null;
+  let downloadsDeps: DownloadsRouteDeps | undefined;
+  if (opts.downloads) {
+    worker = await startDownloadWorker({ db: handle.db, bus, cfg, ssrfPolicy: opts.downloadDeps?.ssrfPolicy });
+    downloadsDeps = { store: worker.store, queue: worker.queue, downloadsRoot: cfg.downloadsDir };
+  }
+  if (opts.workerOut) opts.workerOut.handle = worker;
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: opts.sourceRoot ?? BUNDLED, webRoot: opts.webRoot ?? null, searchDeps: opts.searchDeps, downloads: downloadsDeps });
   const server = app.listen(0);
   await waitListening(server);
   const port = portOf(server);
@@ -403,5 +412,113 @@ describe('multi-source search via the real source-engine path', () => {
       body: { query: 'cat', sources: ['no-such-source'] },
     });
     expect(r.status).toBe(422);
+  });
+});
+
+describe('downloads via the real queue and streaming transfer', () => {
+  const PAYLOAD = Buffer.from('imgbrd-grabber download payload\n'.repeat(64), 'utf8');
+  let upstream: http.Server;
+  let upstreamBase = '';
+  let fixtureDownloads = '';
+  let h: Harness;
+  const workerOut: { handle: WorkerHandle | null } = { handle: null };
+
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      if (req.url?.startsWith('/img/')) {
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(PAYLOAD.length) });
+        res.end(PAYLOAD);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    upstreamBase = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+    fixtureDownloads = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-dl-'));
+  });
+
+  afterAll(async () => {
+    upstream.closeAllConnections?.();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  });
+
+  beforeEach(async () => {
+    loginLimiter.reset();
+    h = await boot({
+      downloads: true,
+      downloadDeps: { ssrfPolicy: { allowPrivate: true } },
+      workerOut,
+    });
+  });
+
+  afterEach(async () => {
+    await workerOut.handle?.stop().catch(() => undefined);
+    workerOut.handle = null;
+    h.server.closeAllConnections?.();
+    await closeServer(h.server);
+    h.handle.close();
+  });
+
+  async function loginCookie(): Promise<string> {
+    const login = await call(h.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+    return cookieFrom(login.setCookie!);
+  }
+
+  async function waitForJob(cookie: string, id: number): Promise<{ state: string; targetPath?: string; error?: string | null; bytesDone?: number }> {
+    const deadline = Date.now() + 15_000;
+    let last: Awaited<ReturnType<typeof call>> | null = null;
+    while (Date.now() < deadline) {
+      const r = await call(h.base, 'GET', `/api/v1/downloads/${id}`, { cookie });
+      last = r;
+      const job = (r.body as { job?: { state: string; targetPath?: string; error?: string | null; bytesDone?: number } }).job;
+      if (job && (job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled')) return job;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error(`job ${id} did not settle: ${JSON.stringify(last?.body)}`);
+  }
+
+  it('enqueues, streams to disk, and completes with the real bytes', async () => {
+    const cookie = await loginCookie();
+    const enq = await call(h.base, 'POST', '/api/v1/downloads/enqueue', {
+      cookie,
+      body: {
+        images: [
+          {
+            fileUrl: `${upstreamBase}/img/cat.jpg`,
+            sourceId: 'fixture-source',
+            imageKey: 'fixture-source:7',
+            ext: 'jpg',
+            md5: '0123456789abcdef0123456789abcdef',
+          },
+        ],
+      },
+    });
+    expect(enq.status).toBe(201);
+    const jobs = (enq.body as { jobs: Array<{ id: number; state: string; targetPath: string }> }).jobs;
+    expect(jobs).toHaveLength(1);
+    const jobId = jobs[0]!.id;
+
+    const done = await waitForJob(cookie, jobId);
+    expect(done.state).toBe('completed');
+    expect(done.bytesDone).toBe(PAYLOAD.length);
+    const target = done.targetPath!;
+    expect(fs.existsSync(target)).toBe(true);
+    const landed = fs.readFileSync(target);
+    expect(landed.equals(PAYLOAD)).toBe(true);
+    // No leftover partial beside the published file.
+    expect(fs.existsSync(`${target}.part`)).toBe(false);
+    void fixtureDownloads;
+  });
+
+  it('rejects an enqueue with no images as 422', async () => {
+    const cookie = await loginCookie();
+    const r = await call(h.base, 'POST', '/api/v1/downloads/enqueue', { cookie, body: { images: [] } });
+    expect(r.status).toBe(422);
+  });
+
+  it('requires auth for the queue surface', async () => {
+    const r = await call(h.base, 'GET', '/api/v1/downloads');
+    expect(r.status).toBe(401);
   });
 });

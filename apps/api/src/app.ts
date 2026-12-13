@@ -18,6 +18,7 @@ import { sourcesRouter } from './routes/sources.js';
 import { eventsRouter } from './events.js';
 import { defaultWebRoot, mountWeb } from './web-static.js';
 import { searchRouter, type SearchRouteDeps } from './routes/search.js';
+import { downloadsRouter, type DownloadsRouteDeps } from './routes/downloads.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -28,6 +29,8 @@ export interface AppDeps {
   sourceRoot?: string;
   webRoot?: string | null;
   searchDeps?: SearchRouteDeps;
+  /** Present when the download worker is composed (production / integration tests). */
+  downloads?: DownloadsRouteDeps;
 }
 
 function moduleDir(): string {
@@ -78,6 +81,9 @@ export function createApp(deps: AppDeps): Express {
   api.use('/settings', settingsRouter(deps.db, cfg));
   api.use('/sources', sourcesRouter(deps.db, cfg, app.locals.sourceRoot as string));
   api.use('/search', searchRouter(deps.db, cfg, app.locals.sourceRoot as string, deps.searchDeps ?? {}));
+  if (deps.downloads) {
+    api.use('/downloads', downloadsRouter(deps.db, cfg, deps.downloads));
+  }
   api.use('/events', eventsRouter(app.locals.bus as EventBus, deps.db, cfg));
   app.use('/api/v1', api);
 

@@ -3,30 +3,49 @@ import { pathToFileURL } from 'node:url';
 import { loadConfig } from './config.js';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
-import { initLogger } from '@grabber/shared';
+import { EventBus, initLogger } from '@grabber/shared';
+import { startDownloadWorker, type WorkerHandle } from './worker.js';
 
 export async function main(): Promise<void> {
   const cfg = loadConfig();
   const log = initLogger({ level: cfg.logLevel, pretty: cfg.logPretty });
   const handle = openDb({ config: cfg });
-  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, logger: log });
+  const bus = new EventBus();
+  // Inline mode: recover + start the download worker in-process before any
+  // claim can happen. Separate mode leaves claiming to another process.
+  let worker: WorkerHandle | null = null;
+  let downloadDeps: Parameters<typeof createApp>[0]['downloads'];
+  if (cfg.workerMode === 'inline') {
+    worker = await startDownloadWorker({ db: handle.db, bus, cfg, log });
+    downloadDeps = { store: worker.store, queue: worker.queue, downloadsRoot: cfg.downloadsDir, log };
+  }
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, logger: log, downloads: downloadDeps });
   const server = app.listen(cfg.port, cfg.host, () => {
     log.info({ port: cfg.port, host: cfg.host }, 'api listening');
   });
 
   const shutdown = (signal: string) => {
     log.info({ signal }, 'shutting down');
-    // SSE clients live on keep-alive sockets; close the server first so new
-    // connections stop, then force-close stragglers after the drain window.
-    server.closeAllConnections?.();
-    server.close(() => {
-      try {
-        handle.close();
-      } catch {
-        // already closed
+    // Stop claiming and drain in-flight downloads against the live store
+    // BEFORE closing the HTTP server and DB, so no job is stranded mid-write.
+    void (async () => {
+      if (worker) {
+        try {
+          await worker.stop();
+        } catch (err) {
+          log.warn({ err }, 'download worker stop failed');
+        }
       }
-      process.exit(0);
-    });
+      server.closeAllConnections?.();
+      server.close(() => {
+        try {
+          handle.close();
+        } catch {
+          // already closed
+        }
+        process.exit(0);
+      });
+    })();
     setTimeout(() => process.exit(0), 10_000).unref?.();
   };
   process.once('SIGTERM', () => shutdown('SIGTERM'));
