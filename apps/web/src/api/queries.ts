@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api } from './client';
-import type { AppSettings, AuthStatus, AuthUser, BusEvent, SourceSummary } from './types';
+import type { AppSettingsPatch, AuthStatus, AuthUser, BusEvent, SearchRequestBody, SearchResultPage, SettingEntry, SourceSummary } from './types';
 
 export const queryKeys = {
   authStatus: ['auth', 'status'] as const,
@@ -14,6 +14,9 @@ export const queryKeys = {
 export function useAuthStatus() {
   return useQuery({
     queryKey: queryKeys.authStatus,
+    // GET /auth/status mirrors { setupNeeded, authRequired, oidcEnabled }.
+    // Querying the full AuthStatus type is the honest contract; no select
+    // projection is needed, but the field names must not be reinvented.
     queryFn: () => api.get<AuthStatus>('/auth/status'),
     staleTime: 30_000,
     retry: 1,
@@ -23,7 +26,17 @@ export function useAuthStatus() {
 export function useCurrentUser() {
   return useQuery({
     queryKey: queryKeys.authMe,
-    queryFn: () => api.get<AuthUser>('/auth/me'),
+    // GET /auth/me returns { user: AuthUser | null }; null means signed out
+    // (and, when auth is required, the request 401s into an error state).
+    // Both resolve to null here so consumers never see a throwing shape.
+    queryFn: async () => {
+      try {
+        const envelope = await api.get<{ user: AuthUser | null }>('/auth/me');
+        return envelope.user;
+      } catch {
+        return null;
+      }
+    },
     staleTime: 60_000,
     retry: false,
   });
@@ -32,19 +45,45 @@ export function useCurrentUser() {
 export function useSettings() {
   return useQuery({
     queryKey: queryKeys.settings,
-    queryFn: () => api.get<AppSettings>('/settings'),
+    // GET /settings returns { settings: SettingEntry[] }; the hook exposes the
+    // descriptor list directly (key/value/description/updatedAt), never a map.
+    queryFn: async () => {
+      const envelope = await api.get<{ settings: SettingEntry[] }>('/settings');
+      return envelope.settings;
+    },
     staleTime: 60_000,
+  });
+}
+
+/** Persist a sparse settings patch through the mounted PATCH /settings route.
+ * The caller invalidates the settings query on success (it owns the feedback). */
+export function useSettingsSave() {
+  return useMutation({
+    mutationFn: (patch: AppSettingsPatch) => api.patch<unknown>('/settings', patch),
   });
 }
 
 export function useSources() {
   return useQuery({
     queryKey: queryKeys.sources,
-    queryFn: () => api.get<SourceSummary[]>('/sources'),
+    queryFn: async () => {
+      // The sources endpoint returns an envelope { sources: [...] }; unwrap it
+      // here so every consumer receives the array this hook advertises. Only
+      // fields the backend actually provides are mapped (id, name, enabled).
+      const envelope = await api.get<{ sources: Array<{ id: string; name: string; enabled: boolean }> }>('/sources');
+      return envelope.sources.map((s) => ({ id: s.id, name: s.name, enabled: s.enabled }));
+    },
     staleTime: 60_000,
   });
 }
 
+
+/** Run one search page against the real multi-source engine (POST /search). */
+export function useSearch() {
+  return useMutation({
+    mutationFn: (body: SearchRequestBody) => api.post<SearchResultPage>('/search', body),
+  });
+}
 /**
  * Event name -> query keys that event makes stale.
  * Mirrors @grabber/shared's EventName union; unknown names fall back to a

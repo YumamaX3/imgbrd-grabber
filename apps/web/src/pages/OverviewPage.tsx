@@ -5,7 +5,7 @@ import { Badge } from '../components/Badge';
 import { SkeletonCard } from '../components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 import { ApiError } from '../api/client';
-import { useAuthStatus, useSources } from '../api/queries';
+import { useAuthStatus, useCurrentUser, useSources } from '../api/queries';
 
 interface StatProps {
   label: string;
@@ -34,8 +34,9 @@ function Stat({ label, value, hint, icon: Icon, to }: StatProps) {
 export function OverviewPage() {
   const sources = useSources();
   const auth = useAuthStatus();
+  const currentUser = useCurrentUser();
 
-  const onlineSources = sources.data?.filter((s) => s.health === 'online').length ?? 0;
+  const enabledSources = sources.data?.filter((s) => s.enabled).length ?? 0;
   const totalSources = sources.data?.length ?? 0;
 
   return (
@@ -47,7 +48,7 @@ export function OverviewPage() {
       }}
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label="Sources" value={sources.isLoading ? '…' : String(totalSources)} hint={`${onlineSources} online`} icon={Globe} to="/sources" />
+        <Stat label="Sources" value={sources.isLoading ? '…' : String(totalSources)} hint={`${enabledSources} of ${totalSources} enabled`} icon={Globe} to="/sources" />
         <Stat label="Downloads" value="—" hint="Open the queue" icon={Download} to="/downloads" />
         <Stat label="Monitors" value="—" hint="Watched searches" icon={Radar} to="/monitors" />
         <Stat label="Automations" value="—" hint="Chained rules" icon={Zap} to="/automations" />
@@ -79,17 +80,23 @@ export function OverviewPage() {
             <div className="flex flex-col gap-2 text-sm">
               <div className="flex items-center justify-between">
                 <span className="text-fg-muted">State</span>
-                <Badge tone={auth.data.authenticated ? 'success' : 'warning'} dot>
-                  {auth.data.setupRequired ? 'Setup required' : auth.data.authenticated ? 'Signed in' : 'Signed out'}
+                <Badge tone={currentUser.data ? 'success' : 'warning'} dot>
+                  {auth.data.setupNeeded
+                    ? 'Setup required'
+                    : currentUser.data
+                      ? 'Signed in'
+                      : auth.data.authRequired
+                        ? 'Signed out'
+                        : 'Open'}
                 </Badge>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-fg-muted">User</span>
-                <span className="font-medium text-fg">{auth.data.user?.username ?? '—'}</span>
+                <span className="font-medium text-fg">{currentUser.data?.username ?? '—'}</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-fg-muted">Role</span>
-                <span className="font-medium text-fg">{auth.data.user?.role ?? '—'}</span>
+                <span className="font-medium text-fg">{currentUser.data?.role ?? '—'}</span>
               </div>
             </div>
           ) : null}

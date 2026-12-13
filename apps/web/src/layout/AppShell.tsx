@@ -6,7 +6,7 @@ import { TopBar } from './TopBar';
 import { CommandPalette } from './CommandPalette';
 import { cn } from '../lib/cn';
 import { useTheme } from '../lib/useTheme';
-import { useAuthStatus, useEventStream } from '../api/queries';
+import { useCurrentUser, useEventStream } from '../api/queries';
 
 /** Persistent application chrome around every routed page. */
 export function AppShell() {
@@ -15,7 +15,7 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [connected, setConnected] = useState(false);
-  const auth = useAuthStatus();
+  const currentUser = useCurrentUser();
 
   const onStreamState = useCallback((s: { connected: boolean }) => setConnected(s.connected), []);
   useEventStream(onStreamState);
@@ -51,7 +51,7 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           theme={theme}
-          user={auth.data?.user ?? null}
+          user={currentUser.data ?? null}
           onOpenPalette={() => setPaletteOpen(true)}
           onOpenMobileNav={() => setMobileNavOpen(true)}
           connectionState={connected ? 'online' : 'offline'}

@@ -14,7 +14,7 @@ export function LoginPage() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const toast = useToast();
-  const setupRequired = auth.data?.setupRequired ?? false;
+  const setupNeeded = auth.data?.setupNeeded ?? false;
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -23,22 +23,24 @@ export function LoginPage() {
 
   const submit = useMutation({
     mutationFn: async () => {
-      if (setupRequired) {
+      if (setupNeeded) {
         if (password !== confirmPassword) throw new ApiError(0, 'VALIDATION', 'Passwords do not match');
-        return api.post<AuthUser>('/auth/setup', { username, password, confirmPassword });
+        const envelope = await api.post<{ user: AuthUser }>('/auth/setup', { username, password, confirmPassword });
+        return envelope.user;
       }
-      return api.post<AuthUser>('/auth/login', { username, password });
+      const envelope = await api.post<{ user: AuthUser }>('/auth/login', { username, password });
+      return envelope.user;
     },
     onSuccess: (user) => {
       qc.setQueryData(queryKeys.authMe, user);
       void qc.invalidateQueries({ queryKey: queryKeys.authStatus });
-      toast.push({ tone: 'success', title: setupRequired ? 'Admin account created' : 'Signed in', description: `Welcome, ${user.username}.` });
+      toast.push({ tone: 'success', title: setupNeeded ? 'Admin account created' : 'Signed in', description: `Welcome, ${user.username}.` });
       navigate('/');
     },
     onError: (error) => {
       if (error instanceof ApiError) {
         if (error.isNotMounted) {
-          toast.push({ tone: 'info', title: 'Auth API not yet mounted', description: `POST /auth/${setupRequired ? 'setup' : 'login'} answered ${error.status}.` });
+          toast.push({ tone: 'info', title: 'Auth API not yet mounted', description: `POST /auth/${setupNeeded ? 'setup' : 'login'} answered ${error.status}.` });
         } else if (error.code === 'UNAUTHORIZED') {
           setFieldError('Incorrect username or password.');
         } else {
@@ -56,10 +58,10 @@ export function LoginPage() {
         <div className="mb-6 flex flex-col items-center gap-2 text-center">
           <img src="/favicon.svg" alt="" className="size-10 rounded-lg" width={40} height={40} />
           <h1 className="text-xl font-semibold text-fg">
-            {setupRequired ? 'Set up Imgbrd Grabber' : 'Welcome back'}
+            {setupNeeded ? 'Set up Imgbrd Grabber' : 'Welcome back'}
           </h1>
           <p className="text-sm text-fg-muted">
-            {setupRequired ? 'Create the first admin account to secure this instance.' : 'Sign in to your dashboard.'}
+            {setupNeeded ? 'Create the first admin account to secure this instance.' : 'Sign in to your dashboard.'}
           </p>
         </div>
 
@@ -82,13 +84,13 @@ export function LoginPage() {
           <Input
             label="Password"
             type="password"
-            autoComplete={setupRequired ? 'new-password' : 'current-password'}
+            autoComplete={setupNeeded ? 'new-password' : 'current-password'}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             error={fieldError ?? undefined}
           />
-          {setupRequired ? (
+          {setupNeeded ? (
             <Input
               label="Confirm password"
               type="password"
@@ -105,9 +107,9 @@ export function LoginPage() {
             size="lg"
             className="mt-2 w-full"
             loading={submit.isPending}
-            leadingIcon={setupRequired ? <UserPlus className="size-4" aria-hidden="true" /> : <LogIn className="size-4" aria-hidden="true" />}
+            leadingIcon={setupNeeded ? <UserPlus className="size-4" aria-hidden="true" /> : <LogIn className="size-4" aria-hidden="true" />}
           >
-            {setupRequired ? 'Create admin account' : 'Sign in'}
+            {setupNeeded ? 'Create admin account' : 'Sign in'}
           </Button>
         </form>
 

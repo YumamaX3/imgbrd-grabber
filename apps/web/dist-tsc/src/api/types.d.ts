@@ -4,36 +4,71 @@ export interface AuthUser {
     username: string;
     role: 'admin' | 'user';
     displayName?: string | null;
-    createdAt?: string;
+    email?: string | null;
 }
+/**
+ * Mirrors GET /auth/status exactly: { setupNeeded, authRequired, oidcEnabled }.
+ * Signed-in state comes from GET /auth/me, never from this payload; an earlier
+ * alias invented `setupRequired`/`authenticated` fields the API never sends.
+ */
 export interface AuthStatus {
-    /** True on a fresh install before the admin account exists. */
-    setupRequired: boolean;
-    authenticated: boolean;
-    user?: AuthUser | null;
-    /** Which auth methods the server offers (local always; extras when configured). */
-    methods?: string[];
-    oidcEnabled?: boolean;
-}
-export interface SourceHealth {
-    id: string;
-    name: string;
-    status: 'online' | 'degraded' | 'offline' | 'unknown';
-    message?: string;
-    checkedAt?: string;
-    latencyMs?: number;
+    setupNeeded: boolean;
+    authRequired: boolean;
+    oidcEnabled: boolean;
 }
 export interface SourceSummary {
     id: string;
     name: string;
     iconUrl?: string;
     enabled?: boolean;
-    apis?: string[];
-    categories?: string[];
-    health?: SourceHealth['status'];
 }
-export interface AppSettings {
-    [key: string]: unknown;
+/** Mirrors a registry entry from GET /settings and PATCH /settings. */
+export interface SettingEntry {
+    key: string;
+    value: unknown;
+    schemaDefault: unknown;
+    description: string;
+    updatedAt: string | null;
+}
+/** Settings patch body: a sparse map of key -> new value. */
+export type AppSettingsPatch = Record<string, unknown>;
+/** One normalized image returned by POST /api/v1/search (MergedImage subset
+ * the Explore grid renders; carriers/ratings/etc. are present but unused). */
+export interface SearchImage {
+    key: string;
+    sourceId: string;
+    sourceName?: string;
+    id?: string | number;
+    md5?: string;
+    fileUrl?: string;
+    sampleUrl?: string;
+    previewUrl?: string;
+    pageUrl?: string;
+    width?: number;
+    height?: number;
+    score?: number;
+    rating?: string;
+}
+/** POST /api/v1/search response (runSearch result + descriptors). */
+export interface SearchResultPage {
+    images: SearchImage[];
+    errors: Array<{
+        sourceId: string;
+        message: string;
+        code?: string;
+    }>;
+    pageCount: number;
+    attempted: string[];
+    completed: string[];
+    fromCache: boolean;
+}
+/** POST /api/v1/search request body (mirrors the route's zod schema). */
+export interface SearchRequestBody {
+    query: string;
+    sources?: string[];
+    page: number;
+    limit: number;
+    sort: 'source' | 'date' | 'score' | 'resolution' | 'random';
 }
 export interface LoginRequest {
     username: string;

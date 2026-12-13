@@ -9,7 +9,9 @@ import { SketchGrid } from '../components/SketchGrid';
 import { InfiniteScroll } from '../components/InfiniteScroll';
 import { EmptyState } from '../components/EmptyState';
 import { Badge } from '../components/Badge';
-import { useSources } from '../api/queries';
+import { useSearch, useSources } from '../api/queries';
+import { ApiError } from '../api/client';
+import type { SearchImage } from '../api/types';
 
 const SORT_OPTIONS = [
   { value: 'relevance', label: 'Relevance' },
@@ -34,7 +36,68 @@ export function ExplorePage() {
   const [rating, setRating] = useState('any');
   const [minWidth, setMinWidth] = useState('');
   const [minHeight, setMinHeight] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [page, setPage] = useState(1);
+  const [images, setImages] = useState<SearchImage[]>([]);
+  const [searchErrors, setSearchErrors] = useState<Array<{ sourceId: string; message: string; code?: string }>>([]);
+  const [pageCount, setPageCount] = useState(0);
+  const [hasSearched, setHasSearched] = useState(false);
+  const search = useSearch();
+
+  const SORT_MAP: Record<string, 'source' | 'date' | 'score' | 'resolution' | 'random'> = {
+    relevance: 'source',
+    newest: 'date',
+    score: 'score',
+    random: 'random',
+  };
+
+  const effectiveQuery = (): string => {
+    const base = query.trim();
+    // Rating is real booru metatag syntax the source models receive; the
+    // backend passes the query through verbatim, so this is not a fake field.
+    if (rating === 'any') return base;
+    return base ? `${base} rating:${rating}` : `rating:${rating}`;
+  };
+
+  const runSearch = async (nextPage: number, replace: boolean): Promise<void> => {
+    const effective = effectiveQuery();
+    if (!effective) return;
+    try {
+      const result = await search.mutateAsync({
+        query: effective,
+        ...(selectedSources.length > 0 ? { sources: selectedSources } : {}),
+        page: nextPage,
+        limit: 24,
+        sort: SORT_MAP[sort] ?? 'source',
+      });
+      setPageCount(result.pageCount);
+      setSearchErrors(result.errors);
+      setImages((prev) => (replace ? result.images : [...prev, ...result.images]));
+      setHasSearched(true);
+    } catch (err) {
+      setSearchErrors([
+        {
+          sourceId: 'search',
+          message: err instanceof ApiError ? `${err.code}: ${err.message}` : 'Search request failed.',
+        },
+      ]);
+      setHasSearched(true);
+    }
+  };
+
+  const minW = Number.parseInt(minWidth, 10);
+  const minH = Number.parseInt(minHeight, 10);
+  const visibleImages = images.filter((img) => {
+    if (Number.isFinite(minW) && minW > 0 && (img.width ?? 0) < minW) return false;
+    if (Number.isFinite(minH) && minH > 0 && (img.height ?? 0) < minH) return false;
+    return true;
+  });
+  const hasNextPage = pageCount > 0 && page < pageCount;
+  const loadMore = (): void => {
+    if (search.isPending || !hasNextPage) return;
+    const next = page + 1;
+    setPage(next);
+    void runSearch(next, false);
+  };
 
   const sourceList = sources.data ?? [];
   const allSelected = sourceList.length > 0 && selectedSources.length === sourceList.length;
@@ -55,14 +118,15 @@ export function ExplorePage() {
     <Page
       header={{
         title: 'Explore',
-        description: 'Search every source at once. The form is fully wired; results render once the search API is mounted on the server.',
+        description: 'Search every source at once through the mounted multi-source engine. Results, per-source errors and pagination come from POST /search.',
         apiDocs: { href: '/api/v1/openapi.json', label: 'Search API' },
       }}
     >
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          setSubmitted(true);
+          setPage(1);
+          void runSearch(1, true);
         }}
         className="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4 sm:p-5"
       >
@@ -139,21 +203,58 @@ export function ExplorePage() {
       </form>
 
       <div className="mt-6">
-        {!submitted ? (
+        {!hasSearched ? (
           <SketchGrid />
         ) : (
-          <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-3">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold text-fg">Results</h2>
-              <Badge tone="warning">Search API not mounted</Badge>
+              <Badge tone="neutral">
+                {visibleImages.length} shown{pageCount > 0 ? ` · page ${page} of ${pageCount}` : ''}
+              </Badge>
             </div>
-            <EmptyState
-              icon="search"
-              title="Waiting on the search API"
-              description={`Your query (${summary}) is ready to send. The results grid, cursor pagination and infinite scroll mount the moment POST /search answers on this build.`}
-              docsLink={{ href: '/api/v1/openapi.json', label: 'Search API contract' }}
-            />
-            <InfiniteScroll hasNextPage={false} isFetchingNextPage={false} fetchNextPage={() => undefined} />
+            {searchErrors.length > 0 ? (
+              <div className="flex flex-col gap-1 rounded-lg border border-danger/40 bg-danger/10 p-3 text-xs text-fg">
+                <span className="font-medium text-danger">Some sources failed:</span>
+                {searchErrors.map((err, i) => (
+                  <span key={i} className="text-fg-muted">
+                    <span className="font-mono">{err.sourceId}</span>: {err.message}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+            {search.isPending && visibleImages.length === 0 ? (
+              <p className="text-sm text-fg-subtle">Searching sources…</p>
+            ) : visibleImages.length === 0 ? (
+              <EmptyState
+                icon="search"
+                title="No results"
+                description={`No images matched (${summary}).${searchErrors.length > 0 ? ' Every selected source errored — see the failures above.' : ''}`}
+                docsLink={{ href: '/api/v1/openapi.json', label: 'Search API contract' }}
+              />
+            ) : (
+              <>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                  {visibleImages.map((img) => {
+                    const thumb = img.previewUrl ?? img.sampleUrl ?? img.fileUrl;
+                    return (
+                      <figure key={img.key} className="flex flex-col gap-1 overflow-hidden rounded-lg border border-border bg-surface">
+                        {thumb ? (
+                          <img src={thumb} alt="" loading="lazy" className="aspect-square w-full object-cover" />
+                        ) : (
+                          <div className="flex aspect-square w-full items-center justify-center bg-surface-2 text-xs text-fg-subtle">no preview</div>
+                        )}
+                        <figcaption className="flex items-center justify-between gap-2 px-2 py-1.5">
+                          <Badge tone="neutral">{img.sourceName ?? img.sourceId}</Badge>
+                          {img.rating ? <span className="font-mono text-[10px] uppercase text-fg-subtle">{img.rating}</span> : null}
+                        </figcaption>
+                      </figure>
+                    );
+                  })}
+                </div>
+                <InfiniteScroll hasNextPage={hasNextPage} isFetchingNextPage={search.isPending} fetchNextPage={loadMore} />
+              </>
+            )}
           </div>
         )}
       </div>

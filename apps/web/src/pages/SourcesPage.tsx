@@ -9,11 +9,9 @@ import { ApiError } from '../api/client';
 import { useSources } from '../api/queries';
 import type { SourceSummary } from '../api/types';
 
-const HEALTH_TONE = {
-  online: 'success',
-  degraded: 'warning',
-  offline: 'danger',
-  unknown: 'neutral',
+const ENABLED_TONE = {
+  enabled: 'success',
+  disabled: 'neutral',
 } as const;
 
 export function SourcesPage() {
@@ -23,7 +21,7 @@ export function SourcesPage() {
     <Page
       header={{
         title: 'Sources',
-        description: 'Installed site sources, the APIs each exposes and their live health. Sources come from the bundled set and any imported model bundles.',
+        description: 'Installed site sources from the bundled set and any imported models, with their enabled state.',
         apiDocs: { href: '/api/v1/openapi.json', label: 'Sources API' },
         actions: (
           <Button variant="outline" onClick={() => void sources.refetch()} loading={sources.isFetching} leadingIcon={<RefreshCw className="size-4" aria-hidden="true" />}>
@@ -60,26 +58,12 @@ export function SourcesPage() {
               ),
             },
             {
-              key: 'apis',
-              header: 'APIs',
-              render: (s) => (
-                <div className="flex flex-wrap gap-1">
-                  {(s.apis ?? []).length === 0 ? <span className="text-fg-subtle">—</span> : null}
-                  {(s.apis ?? []).map((api) => (
-                    <Badge key={api} tone="neutral">
-                      {api}
-                    </Badge>
-                  ))}
-                </div>
-              ),
-            },
-            {
-              key: 'health',
-              header: 'Health',
+              key: 'state',
+              header: 'State',
               align: 'right',
               render: (s) => (
-                <Badge tone={HEALTH_TONE[s.health ?? 'unknown']} dot>
-                  {s.health ?? 'unknown'}
+                <Badge tone={s.enabled ? ENABLED_TONE.enabled : ENABLED_TONE.disabled} dot>
+                  {s.enabled ? 'enabled' : 'disabled'}
                 </Badge>
               ),
             },
