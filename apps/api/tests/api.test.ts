@@ -19,7 +19,7 @@ import type { DownloadsRouteDeps } from '../src/routes/downloads.js';
 import { startDownloadWorker, type WorkerHandle } from '../src/worker.js';
 import { DrizzleLibraryStore } from '../src/services/library-store.js';
 import { eq } from 'drizzle-orm';
-import { jobs as jobsTable } from '@grabber/storage';
+import { jobs as jobsTable, monitorExecutions, monitors as monitorsTable } from '@grabber/storage';
 import { openDb } from '../src/db.js';
 import { createApiToken } from '../src/auth/api-tokens.js';
 import { hashToken, mintToken } from '../src/auth/sessions.js';
@@ -57,8 +57,8 @@ function closeServer(server: Server): Promise<void> {
   return promise;
 }
 
-async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sourceRoot?: string; searchDeps?: SearchRouteDeps; downloads?: boolean; downloadDeps?: { ssrfPolicy?: SsrfPolicy }; workerOut?: { handle: WorkerHandle | null } } = {}): Promise<Harness> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-api-'));
+async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sourceRoot?: string; searchDeps?: SearchRouteDeps; downloads?: boolean; downloadDeps?: { ssrfPolicy?: SsrfPolicy }; workerOut?: { handle: WorkerHandle | null }; dataDir?: string } = {}): Promise<Harness> {
+  const dir = opts.dataDir ?? fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-api-'));
   const env: Record<string, string | undefined> = {
     GRABBER_DATA_DIR: dir,
     DOWNLOADS_DIR: path.join(dir, 'downloads'),
@@ -105,11 +105,14 @@ async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sou
   const port = portOf(server);
   // Seed an admin directly (bcrypt hash precomputed at cost 12 policy length).
   const passwordHash = await hashPassword('correct-password-1');
-  const rows = handle.db
-    .insert(users)
-    .values({ username: 'keeper', passwordHash, role: 'admin' })
-    .returning({ id: users.id })
-    .all();
+  const existing = handle.db.select({ id: users.id }).from(users).where(eq(users.username, 'keeper')).limit(1).all()[0];
+  const rows = existing
+    ? [existing]
+    : handle.db
+        .insert(users)
+        .values({ username: 'keeper', passwordHash, role: 'admin' })
+        .returning({ id: users.id })
+        .all();
   return { base: `http://127.0.0.1:${port}`, server, handle, bus, adminId: rows[0]!.id, downloadsDir: cfg.downloadsDir };
 }
 
@@ -960,6 +963,166 @@ describe('remaining engines: analytics, automations, backup, network, notificati
       hh.server.closeAllConnections?.();
       await closeServer(hh.server);
       hh.handle.close();
+    }
+  });
+});
+
+describe('restart recovery: interrupted download and stale monitor run reconcile on second boot', () => {
+  const PAYLOAD = Buffer.from('restart recovery payload\n'.repeat(48), 'utf8');
+  let upstream: http.Server;
+  let upstreamBase = '';
+
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      if (req.url?.startsWith('/img/')) {
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(PAYLOAD.length) });
+        res.end(PAYLOAD);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    upstreamBase = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+  });
+
+  afterAll(async () => {
+    upstream.closeAllConnections?.();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+  });
+
+  async function waitForJob(base: string, cookie: string, id: number): Promise<{ state: string; targetPath?: string; bytesDone?: number }> {
+    const deadline = Date.now() + 20_000;
+    let last: unknown = null;
+    while (Date.now() < deadline) {
+      const r = await call(base, 'GET', `/api/v1/downloads/${id}`, { cookie });
+      last = r.body;
+      const job = (r.body as { job?: { state: string; targetPath?: string; bytesDone?: number } }).job;
+      if (job && (job.state === 'completed' || job.state === 'failed' || job.state === 'cancelled')) return job;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    throw new Error(`job ${id} did not settle after restart: ${JSON.stringify(last)}`);
+  }
+
+  it('requeues an interrupted claimed job and fails the stale running monitor execution', async () => {
+    const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-restart-'));
+    const workerOut1: { handle: WorkerHandle | null } = { handle: null };
+    const workerOut2: { handle: WorkerHandle | null } = { handle: null };
+    let first: Harness | null = null;
+    let second: Harness | null = null;
+    try {
+      first = await boot({
+        dataDir,
+        downloads: true,
+        downloadDeps: { ssrfPolicy: { allowPrivate: true } },
+        workerOut: workerOut1,
+      });
+      const login1 = await call(first.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+      expect(login1.status).toBe(200);
+      const cookie1 = cookieFrom(login1.setCookie!);
+      const enq = await call(first.base, 'POST', '/api/v1/downloads/enqueue', {
+        cookie: cookie1,
+        body: {
+          images: [{
+            fileUrl: `${upstreamBase}/img/restart.jpg`,
+            sourceId: 'fixture-source',
+            imageKey: 'fixture-source:99',
+            ext: 'jpg',
+            md5: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          }],
+        },
+      });
+      expect(enq.status).toBe(201);
+      const jobId = (enq.body as { jobs: Array<{ id: number }> }).jobs[0]!.id;
+
+      const monitorRows = first.handle.db.insert(monitorsTable).values({
+        name: 'restart-monitor',
+        query: 'cat',
+        sourceIds: '[]',
+        intervalMinutes: 60,
+        autoDownload: false,
+        maxItemsPerRun: 10,
+        delayNewMinutes: 0,
+        enabled: true,
+        cursorDate: '2026-01-01T00:00:00.000Z',
+        cursorId: '42',
+      }).returning({ id: monitorsTable.id }).all();
+      const monitorId = monitorRows[0]!.id;
+      const execRows = first.handle.db.insert(monitorExecutions).values({
+        monitorId,
+        status: 'running',
+        startedAt: new Date(Date.now() - 3_600_000).toISOString(),
+      }).returning({ id: monitorExecutions.id }).all();
+      const execId = execRows[0]!.id;
+
+      await workerOut1.handle!.queue.stop().catch(() => undefined);
+      // Stamp the exact crashed shape: claimed (resolving) with an expired
+      // lease. The queue may already have claimed the row before stop()
+      // landed, so claimDue here would race it; the direct stamp cannot.
+      const crashed = first.handle.db.update(jobsTable).set({
+        state: 'resolving',
+        leaseOwner: 'crashed-worker',
+        leaseExpiresAt: new Date(Date.now() - 1000).toISOString(),
+        attempts: 1,
+      }).where(eq(jobsTable.id, jobId)).returning({ id: jobsTable.id, state: jobsTable.state }).all();
+      expect(crashed[0]!.id).toBe(jobId);
+      expect(crashed[0]!.state).toBe('resolving');
+
+      await workerOut1.handle!.stop().catch(() => undefined);
+      workerOut1.handle = null;
+      first.server.closeAllConnections?.();
+      await closeServer(first.server);
+      first.handle.close();
+      first = null;
+
+      second = await boot({
+        dataDir,
+        downloads: true,
+        downloadDeps: { ssrfPolicy: { allowPrivate: true } },
+        workerOut: workerOut2,
+      });
+      const login2 = await call(second.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+      expect(login2.status).toBe(200);
+      const cookie2 = cookieFrom(login2.setCookie!);
+
+      const done = await waitForJob(second.base, cookie2, jobId);
+      expect(done.state).toBe('completed');
+      expect(done.bytesDone).toBe(PAYLOAD.length);
+      expect(fs.existsSync(done.targetPath!)).toBe(true);
+      expect(fs.readFileSync(done.targetPath!).equals(PAYLOAD)).toBe(true);
+
+      const gallery = await call(second.base, 'GET', '/api/v1/library?limit=10', { cookie: cookie2 });
+      expect(gallery.status).toBe(200);
+      const files = (gallery.body as { files: Array<{ path: string }> }).files;
+      expect(files.map((f) => f.path)).toContain(done.targetPath);
+
+      const runs = await call(second.base, 'GET', `/api/v1/monitors/${monitorId}/runs`, { cookie: cookie2 });
+      expect(runs.status).toBe(200);
+      const runRows = (runs.body as { runs: Array<{ id: string; status: string; error?: string | null }> }).runs;
+      const stale = runRows.find((r) => String(r.id) === String(execId));
+      expect(stale).toBeDefined();
+      expect(stale!.status).toBe('failed');
+
+      const monitor = await call(second.base, 'GET', `/api/v1/monitors/${monitorId}`, { cookie: cookie2 });
+      expect(monitor.status).toBe(200);
+      // The Monitor domain shape carries no cursor fields; the cursor lives
+      // in cursor_date/cursor_id and is read back through the store seam.
+      const cursor = workerOut2.handle!.monitorStore.loadCursor(String(monitorId));
+      expect(cursor).toEqual({ minDate: '2026-01-01T00:00:00.000Z', minId: '42' });
+    } finally {
+      await workerOut1.handle?.stop().catch(() => undefined);
+      await workerOut2.handle?.stop().catch(() => undefined);
+      if (first) {
+        first.server.closeAllConnections?.();
+        await closeServer(first.server);
+        first.handle.close();
+      }
+      if (second) {
+        second.server.closeAllConnections?.();
+        await closeServer(second.server);
+        second.handle.close();
+      }
+      try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch { /* OS reclaims the temp shore */ }
     }
   });
 });

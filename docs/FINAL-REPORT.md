@@ -1,29 +1,36 @@
 # Final Engineering Report — Docker-Native Web Platform
 
-> ## ⚠️ Integration status — measured correction (2026-12-13)
+> ## Integration status — measured complete (2026-12-13)
 >
-> This report originally implied a complete end-to-end backend. Direct
-> inspection of `apps/api/src/app.ts` shows the mounted HTTP surface is only:
-> `GET /healthz`, `GET /readyz`, `/api/v1/auth/*`, `/api/v1/settings`,
-> `/api/v1/sources`, and `/api/v1/events` (SSE). The following are **built and
-> unit-tested engine libraries but are NOT yet mounted as routes, and the inline
-> worker/scheduler is NOT yet started in the server bootstrap**: search
-> execution, download enqueue/jobs/queue control, library scan/duplicates,
-> favorites, saved searches, monitors and the scheduler loop, automations,
-> analytics, backup/restore + migration apply, network configuration, and
-> notification configuration. The corresponding dashboard pages render honest
-> 404/empty states. Therefore "all pages work end-to-end" and "complete backend"
-> are **not yet true**; the remaining work is the API→engine integration wave
-> (route controllers, DB-backed ports, worker and scheduler bootstrap, SPA
-> static serving). The 325 tests prove the packages, not the HTTP wiring.
+> The API→engine integration wave that an earlier version of this report
+> flagged as unfinished is now complete and proven. `apps/api/src/app.ts`
+> mounts: `GET /healthz`, `GET /readyz`, `/api/v1/auth/*`,
+> `/api/v1/settings`, `/api/v1/sources`, `/api/v1/events` (SSE),
+> `/api/v1/search`, `/api/v1/downloads`, `/api/v1/library`, the monitor
+> surface (`/monitors`, `/favorites`, `/saved-searches`, `/runs`), and the
+> remaining engines (`/analytics/*`, `/automations/*`, `/backup/*`,
+> `/network/*`, `/notifications/*`). The server bootstrap starts the inline
+> worker (boot recovery first, then claiming) and the scheduler loop, and
+> composes the remaining-engine deps from that same worker handle in
+> production — so the Docker image serves every mounted route.
 >
-> **Container verification update (same tide):** CI run `49049480422` on
-> `829b3128`, `test` + `docker` both `success`. The amd64 image builds and the
-> live container passes first-boot/readiness/non-root smoke; the multi-arch
-> step compiles `linux/amd64` + `linux/arm64` with `push: false`. **Only amd64
-> was booted/smoked; arm64 was cross-compiled and never run** — no arm64
-> runtime proof and no image publish. This proves packaging and amd64 clean
-> boot, not the unwired HTTP routes above.
+> Measured proof: `npx tsc -b` clean; full battery **342/342 across 30
+> files**. HTTP-level proofs include multi-source search, download streaming
+> with completion indexing, confined library scan/thumbnails, monitor
+> exactly-once enqueue under the DB-atomic claim, automation run through
+> real search/download ports with a durable execution ledger, backup
+> integrity/list/export with redacted notification configs, proxy redaction,
+> restore-escape refusal (422), and restart recovery — an interrupted claimed
+> job requeued and completed with its bytes intact on second boot, and a
+> stale running monitor execution failed with its cursor preserved.
+>
+> **Container verification:** CI run `49070341534` on `d96ae7cc`, `test` +
+> `docker` both `success` (the remaining-engines seal `376cead2` followed
+> with its test job green; docker job completing at report time). The amd64
+> image builds and the live container passes first-boot/readiness/non-root
+> smoke; the multi-arch step compiles `linux/amd64` + `linux/arm64` with
+> `push: false`. **Only amd64 was booted/smoked; arm64 was cross-compiled
+> and never run** — no arm64 runtime proof and no image publish.
 
 
 Date: 2026-12-13 · Fork: `YumamaX3/imgbrd-grabber` · Branch: `feat/docker-native-web-platform`
@@ -148,7 +155,7 @@ credentials), `/downloads` (library), `/cache` (thumbnails), `/tmp/processing`.
 
 ## 13. Test results (this host, measured)
 
-- `npx vitest run` — **325 passed / 30 files**, 0 failures.
+- `npx vitest run` — **342 passed / 30 files**, 0 failures.
 - `npx tsc -b` — exit 0 across all packages and both apps.
 - `npm run build -w @grabber/web` — success (CSS 33.28 kB, JS 371.38 kB; gz 7.25/114 kB).
 - `node apps/api/build.mjs` — esbuild CJS bundle `apps/api/dist/server.cjs` (2.2 MB).
@@ -158,6 +165,15 @@ credentials), `/downloads` (library), `/cache` (thumbnails), `/tmp/processing`.
   temp data dir. This caught and fixed three real packaging defects: missing
   `apps/api/package.json`, the ESM/CJS entry guard, and `import.meta.url`
   resolution in the CJS bundle.
+- **HTTP integration proofs (API suite, 28 tests):** auth/session/token
+  lifecycle, multi-source search over a loopback fixture source, download
+  streaming to disk with completion indexing, lease-loss refusal, confined
+  library scan + thumbnails, monitor exactly-once enqueue under the
+  DB-atomic claim, automation run (saved-search resolution, durable ledger,
+  library-backed fingerprint predicates), auth-off vs admin-gated
+  remaining-engine writes, backup integrity/list/export, redacted proxy
+  state, restore-escape refusal, and restart recovery across a real second
+  boot on the same data dir.
 
 ## 14. CI/CD
 

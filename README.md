@@ -24,36 +24,38 @@ Measured from the code and test suite on this branch:
 |---|---|
 | Upstream site corpus | 31 bundled TypeScript models evaluate in the sandbox; host-executed HTTP |
 | Source engine | SSRF-pinned HTTP client, cookies, manual revalidated redirects, model query/parse bridge |
-| Search engine | parser, format visitor, filters, multi-source merge, orchestrator *(in flight)* |
-| Download engine | durable queue, leases, retries with jitter, `.part` + atomic rename, resume, dedupe, concurrency |
-| Filename engine | token/conditional/JS template compatibility *(in flight)* |
-| Scheduler | persistent monitors, overlap-proof runs, incremental cursors, execution history |
-| Library | streaming md5/sha256/perceptual hash, scan, duplicates, policies, thumbnails |
-| Metadata / notifications | exiftool/ffmpeg optional integration; webhook/Telegram/Discord/ntfy/Gotify *(in flight)* |
-| API | `/api/v1` auth, sessions, tokens, settings, sources, health, SSE events *(in flight)* |
-| Web dashboard | React 19 + Vite + Tailwind v4 shell, 16 routes, login/setup, Explore *(in flight)* |
+| Search engine | parser, format visitor, filters, multi-source merge, orchestrator; HTTP `POST /search` wired |
+| Download engine | durable queue, leases, retries with jitter, `.part` + atomic rename, resume, dedupe, concurrency; inline worker started in bootstrap |
+| Filename engine | token/conditional/JS template compatibility |
+| Scheduler | persistent monitors, overlap-proof runs, incremental cursors, execution history; scheduler loop started in bootstrap |
+| Library | streaming md5/sha256/perceptual hash, scan, duplicates, policies, thumbnails; confined scan + completion indexing |
+| Metadata / notifications | exiftool/ffmpeg optional integration; webhook/Telegram/Discord/ntfy/Gotify channels with redacted config reads and test dispatch |
+| API | `/api/v1` auth, sessions, tokens, settings, sources, health, SSE events, search, downloads, library, monitors, favorites, saved searches, analytics, automations, backup/restore+import, network/proxy, notifications |
+| Web dashboard | React 19 + Vite + Tailwind v4 shell, 16 routes, login/setup, Explore against the real search API |
 | Persistence | SQLite + WAL, Drizzle schema, transactional migrations |
 | Docker | multi-stage Dockerfile, compose, non-root, healthcheck, volumes, CI smoke run |
 
-**Two layers, stated honestly.** Every engine package above is implemented as a
-library and proven by its own unit/integration tests — the full battery is
-**325/325 green**, `tsc -b` is clean, and the bundled `server.cjs` was booted
-directly (health/readiness 200, 32 sources). **However**, the HTTP→engine
-integration wave is not finished: `apps/api` currently mounts only health,
-auth/sessions/tokens, settings, sources and SSE events. Search execution,
-downloads/jobs, library, monitors/scheduler, favorites, automations, analytics,
-backup/migration, network and notifications are not yet routed, and the inline
-worker/scheduler loop is not started in bootstrap — those dashboard pages show
-honest empty/404 states.
+**Integration, measured.** The HTTP→engine wave is complete: `apps/api`
+mounts health, auth/sessions/tokens, settings, sources, SSE events, search,
+downloads/jobs, library, monitors/scheduler, favorites, saved searches,
+automations, analytics, backup/restore+import, network/proxy, and
+notifications. The inline worker and scheduler start in bootstrap (recovery
+first, then claiming), and production composes those same deps for the
+remaining engines — so the Docker image serves every mounted route, not a
+subset. The full battery is **342/342 green** across 30 files, `tsc -b` is
+clean, and the bundled `server.cjs` was booted directly (health/readiness
+200, 32 sources). End-to-end HTTP proofs cover search→download→library,
+monitor exactly-once enqueue, automation run-to-library, and restart
+recovery (interrupted claimed job requeued and completed; stale monitor run
+failed with its cursor preserved).
 
-**Container verification:** CI run `49049480422` on `829b3128` is green —
-`test` and `docker` both `success`. The amd64 image builds and the live
-container passes first-boot/readiness/non-root smoke; the multi-arch step
-compiles for `linux/amd64` and `linux/arm64` with `push: false`. **Only amd64
-was booted and smoke-tested — arm64 was buildx-compiled, never run** (no arm64
-runtime proof and no image publish). This proves packaging and amd64 clean
-boot, not the unwired HTTP routes. See `docs/FINAL-REPORT.md` § "Integration
-status — measured correction".
+**Container verification:** CI runs on this branch are green for `test` and
+`docker` (latest measured: scheduler seal `d96ae7cc` run `49070341534`,
+both jobs `success`). The amd64 image builds and the live container passes
+first-boot/readiness/non-root smoke; the multi-arch step compiles for
+`linux/amd64` and `linux/arm64` with `push: false`. **Only amd64 was booted
+and smoke-tested — arm64 was buildx-compiled, never run** (no arm64 runtime
+proof and no image publish). See `docs/FINAL-REPORT.md`.
 
 ## Quick start
 
