@@ -17,6 +17,7 @@ import { createApp } from '../src/index.js';
 import type { SearchRouteDeps } from '../src/routes/search.js';
 import type { DownloadsRouteDeps } from '../src/routes/downloads.js';
 import { startDownloadWorker, type WorkerHandle } from '../src/worker.js';
+import { DrizzleLibraryStore } from '../src/services/library-store.js';
 import { eq } from 'drizzle-orm';
 import { jobs as jobsTable } from '@grabber/storage';
 import { openDb } from '../src/db.js';
@@ -85,7 +86,20 @@ async function boot(opts: { authRequired?: boolean; webRoot?: string | null; sou
     worker !== null
       ? { store: worker.monitorStore, scheduler: worker.scheduler, executor: worker.executor }
       : undefined;
-  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: opts.sourceRoot ?? BUNDLED, webRoot: opts.webRoot ?? null, searchDeps: opts.searchDeps, downloads: downloadsDeps, monitors: monitorsDeps });
+  const remainingDeps =
+    worker !== null
+      ? {
+          dbHandle: handle,
+          jobStore: worker.store,
+          library: new DrizzleLibraryStore(handle.db),
+          queue: worker.queue,
+          downloadsRoot: cfg.downloadsDir,
+          bundledRoot: opts.sourceRoot ?? BUNDLED,
+          ssrfPolicy: opts.downloadDeps?.ssrfPolicy ?? { allowHosts: cfg.ssrfAllowHosts, allowPrivate: cfg.ssrfAllowPrivate },
+          ...(opts.searchDeps?.sourceBaseUrls ? { sourceBaseUrls: opts.searchDeps.sourceBaseUrls } : {}),
+        }
+      : undefined;
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, sourceRoot: opts.sourceRoot ?? BUNDLED, webRoot: opts.webRoot ?? null, searchDeps: opts.searchDeps, downloads: downloadsDeps, monitors: monitorsDeps, remaining: remainingDeps });
   const server = app.listen(0);
   await waitListening(server);
   const port = portOf(server);
@@ -771,5 +785,181 @@ describe('monitors: fire once, enqueue exactly once', () => {
     expect(first).not.toBeNull();
     const second = await store.claimRun(monitorId, new Date());
     expect(second).toBeNull();
+  });
+});
+
+describe('remaining engines: analytics, automations, backup, network, notifications', () => {
+  const PAYLOAD = Buffer.from('remaining fixture payload\n'.repeat(16), 'utf8');
+  const MODEL_LINES = [
+    'export const source = {',
+    '  name: "Probe",',
+    '  apis: { json: { name: "JSON", auth: [], search: {',
+    '    url: function (query, opts) { return "/api/posts?tags=" + encodeURIComponent(query.search) + "&limit=" + opts.limit; },',
+    '    parse: function (src) { var data = JSON.parse(src); return { images: data.posts.map(function (p) { return { id: p.id, md5: p.md5, tags: p.tags, file_url: p.file_url, created_at: p.created_at }; }), pageCount: 1 }; }',
+    '  } } }',
+    '};',
+  ].join('\n');
+  const WORKFLOW = {
+    id: 'probe-nightly',
+    name: 'Probe nightly',
+    steps: [
+      { id: 's1', kind: 'saved-search', query: 'cat', sourceIds: ['probe-source'] },
+      { id: 'e1', kind: 'enqueue' },
+    ],
+  };
+
+  let upstream: http.Server;
+  let upstreamBase = '';
+  let fixtureRoot: string;
+  const SOURCE_ID = 'probe-source';
+
+  beforeAll(async () => {
+    upstream = http.createServer((req, res) => {
+      if (req.url?.startsWith('/api/posts')) {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({
+          posts: [
+            { id: 21, md5: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', tags: 'general:cat', file_url: `${upstreamBase}/img/21.jpg`, created_at: '2026-01-03T00:00:00.000Z' },
+          ],
+        }));
+        return;
+      }
+      if (req.url?.startsWith('/img/')) {
+        res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': String(PAYLOAD.length) });
+        res.end(PAYLOAD);
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve));
+    upstreamBase = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`;
+    fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'grabber-rem-src-'));
+    const dir = path.join(fixtureRoot, 'Probe Source');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'sites.txt'), 'probe.test\n');
+    fs.writeFileSync(path.join(dir, 'model.ts'), MODEL_LINES);
+  });
+
+  afterAll(async () => {
+    upstream.closeAllConnections?.();
+    await new Promise<void>((resolve) => upstream.close(() => resolve()));
+    fs.rmSync(fixtureRoot, { recursive: true, force: true });
+  });
+
+  function remainingBootOpts(authRequired: boolean): Parameters<typeof boot>[0] {
+    return {
+      authRequired,
+      sourceRoot: fixtureRoot,
+      downloads: true,
+      downloadDeps: { ssrfPolicy: { allowPrivate: true } },
+      searchDeps: { ssrfPolicy: { allowPrivate: true }, sourceBaseUrls: { [SOURCE_ID]: upstreamBase } },
+    };
+  }
+
+  it('serves analytics reads and allows anon automation/notification writes when auth is off', async () => {
+    const workerOut: { handle: WorkerHandle | null } = { handle: null };
+    const hh = await boot({ ...remainingBootOpts(false), workerOut });
+    try {
+      const overview = await call(hh.base, 'GET', '/api/v1/analytics/overview');
+      expect(overview.status).toBe(200);
+      expect(overview.body).toMatchObject({ downloads: expect.any(Object), library: expect.any(Object) });
+
+      const created = await call(hh.base, 'POST', '/api/v1/automations', {
+        body: { name: 'nightly', enabled: true, definition: WORKFLOW },
+      });
+      expect(created.status).toBe(201);
+      const automationId = (created.body as { automation: { id: number } }).automation.id;
+
+      const run = await call(hh.base, 'POST', `/api/v1/automations/${automationId}/run`, {});
+      expect(run.status).toBe(200);
+      const runBody = run.body as { run: { status: string; steps: Array<{ status: string }> } };
+      expect(runBody.run.status).toBe('succeeded');
+
+      const runs = await call(hh.base, 'GET', `/api/v1/automations/${automationId}/runs`);
+      expect(runs.status).toBe(200);
+      const runsBody = runs.body as { runs: Array<{ workflowId: string; status: string }> };
+      expect(runsBody.runs.length).toBeGreaterThan(0);
+      expect(runsBody.runs[0]!.workflowId).toBe(String(automationId));
+      expect(runsBody.runs[0]!.status).toBe('succeeded');
+
+      const jobs = await call(hh.base, 'GET', '/api/v1/downloads?limit=50');
+      const j = (jobs.body as { jobs: Array<{ imageKey?: string | null }> }).jobs;
+      expect(j.map((x) => x.imageKey).filter(Boolean).sort()).toEqual([`${SOURCE_ID}:21`]);
+
+      const notif = await call(hh.base, 'POST', '/api/v1/notifications', {
+        body: { channel: 'webhook', name: 'hook', enabled: true, config: { url: 'http://127.0.0.1:9/hook', token: 'sekret' }, events: [] },
+      });
+      expect(notif.status).toBe(201);
+      const notifBody = notif.body as { notification: { config: Record<string, unknown> } };
+      expect(notifBody.notification.config.token).toBe('[redacted]');
+      expect(notifBody.notification.config.url).toBe('[redacted]');
+
+      const list = await call(hh.base, 'GET', '/api/v1/notifications');
+      expect(list.status).toBe(200);
+      expect((list.body as { notifications: unknown[] }).notifications).toHaveLength(1);
+    } finally {
+      await workerOut.handle?.stop().catch(() => undefined);
+      hh.server.closeAllConnections?.();
+      await closeServer(hh.server);
+      hh.handle.close();
+    }
+  });
+
+  it('gates writes behind admin when auth is on, and allows the admin through', async () => {
+    const workerOut: { handle: WorkerHandle | null } = { handle: null };
+    const hh = await boot({ ...remainingBootOpts(true), workerOut });
+    try {
+      const anon = await call(hh.base, 'POST', '/api/v1/notifications', {
+        body: { channel: 'webhook', name: 'hook', enabled: true, config: { url: 'http://127.0.0.1:9/hook' }, events: [] },
+      });
+      expect(anon.status).toBe(401);
+
+      const login = await call(hh.base, 'POST', '/api/v1/auth/login', { body: { username: 'keeper', password: 'correct-password-1' } });
+      expect(login.status).toBe(200);
+      const cookie = cookieFrom(login.setCookie!);
+      const ok = await call(hh.base, 'POST', '/api/v1/notifications', {
+        cookie,
+        body: { channel: 'webhook', name: 'hook', enabled: true, config: { url: 'http://127.0.0.1:9/hook', token: 'sekret' }, events: [] },
+      });
+      expect(ok.status).toBe(201);
+
+      const backup = await call(hh.base, 'POST', '/api/v1/backup', { cookie });
+      expect(backup.status).toBe(201);
+      const backupBody = backup.body as { backup: { fileName: string; integrityOk: boolean } };
+      expect(backupBody.backup.integrityOk).toBe(true);
+
+      const listing = await call(hh.base, 'GET', '/api/v1/backup', { cookie });
+      expect(listing.status).toBe(200);
+      const listed = (listing.body as { backups: Array<{ fileName: string }> }).backups;
+      expect(listed.map((b) => b.fileName)).toContain(backupBody.backup.fileName);
+
+      const exported = await call(hh.base, 'GET', '/api/v1/backup/export-config', { cookie });
+      expect(exported.status).toBe(200);
+      expect((exported.body as { config: { format: string } }).config.format).toBe('grabber-config');
+    } finally {
+      await workerOut.handle?.stop().catch(() => undefined);
+      hh.server.closeAllConnections?.();
+      await closeServer(hh.server);
+      hh.handle.close();
+    }
+  });
+
+  it('reports redacted proxy state and refuses restore escapes', async () => {
+    const workerOut: { handle: WorkerHandle | null } = { handle: null };
+    const hh = await boot({ ...remainingBootOpts(false), workerOut });
+    try {
+      const proxy = await call(hh.base, 'GET', '/api/v1/network/proxy');
+      expect(proxy.status).toBe(200);
+      expect(proxy.body).toMatchObject({ proxy: expect.any(Object), ssrf: expect.any(Object) });
+
+      const escape = await call(hh.base, 'POST', '/api/v1/backup/restore', { body: { name: '../outside.sqlite' } });
+      expect(escape.status).toBe(422);
+    } finally {
+      await workerOut.handle?.stop().catch(() => undefined);
+      hh.server.closeAllConnections?.();
+      await closeServer(hh.server);
+      hh.handle.close();
+    }
   });
 });

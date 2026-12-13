@@ -5,6 +5,8 @@ import { openDb } from './db.js';
 import { createApp } from './app.js';
 import { EventBus, initLogger } from '@grabber/shared';
 import { startDownloadWorker, type WorkerHandle } from './worker.js';
+import { defaultSourceRoot } from './app.js';
+import { DrizzleLibraryStore } from './services/library-store.js';
 
 export async function main(): Promise<void> {
   const cfg = loadConfig();
@@ -22,7 +24,19 @@ export async function main(): Promise<void> {
   const monitorsDeps = worker
     ? { store: worker.monitorStore, scheduler: worker.scheduler, executor: worker.executor, log }
     : undefined;
-  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, logger: log, downloads: downloadDeps, monitors: monitorsDeps });
+  const remainingDeps = worker
+    ? {
+        dbHandle: handle,
+        jobStore: worker.store,
+        library: new DrizzleLibraryStore(handle.db),
+        queue: worker.queue,
+        downloadsRoot: cfg.downloadsDir,
+        bundledRoot: defaultSourceRoot(),
+        ssrfPolicy: { allowHosts: cfg.ssrfAllowHosts, allowPrivate: cfg.ssrfAllowPrivate },
+        log,
+      }
+    : undefined;
+  const app = createApp({ config: cfg, db: handle.db, dbHandle: handle, bus, logger: log, downloads: downloadDeps, monitors: monitorsDeps, remaining: remainingDeps });
   const server = app.listen(cfg.port, cfg.host, () => {
     log.info({ port: cfg.port, host: cfg.host }, 'api listening');
   });

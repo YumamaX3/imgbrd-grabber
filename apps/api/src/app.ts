@@ -22,6 +22,7 @@ import { downloadsRouter, type DownloadsRouteDeps } from './routes/downloads.js'
 import { libraryRouter, type LibraryRouteDeps } from './routes/library.js';
 import { DrizzleLibraryStore } from './services/library-store.js';
 import { monitorsRouter, type MonitorsRouteDeps } from './routes/monitors.js';
+import { remainingRouter, type RemainingDeps } from './routes/remaining.js';
 
 export interface AppDeps {
   config: AppConfig;
@@ -38,6 +39,8 @@ export interface AppDeps {
   library?: LibraryRouteDeps;
   /** Monitors composition; present when the scheduler worker is composed. */
   monitors?: MonitorsRouteDeps;
+  /** Remaining engines (analytics/automations/backup/network/notifications); present when composed. */
+  remaining?: RemainingDeps;
 }
 
 function moduleDir(): string {
@@ -100,6 +103,9 @@ export function createApp(deps: AppDeps): Express {
   };
   if (deps.monitors) {
     api.use('/', monitorsRouter(deps.db, cfg, deps.monitors));
+  }
+  if (deps.remaining) {
+    api.use('/', remainingRouter(deps.db, cfg, deps.remaining));
   }
   api.use('/library', libraryRouter(deps.db, cfg, libraryDeps));
   api.use('/events', eventsRouter(app.locals.bus as EventBus, deps.db, cfg));
